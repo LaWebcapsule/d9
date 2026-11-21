@@ -1,3 +1,4 @@
+import { isHex } from '@/utils/is-hex';
 import { cssVar } from '@wbce-d9/utils/browser';
 
 const svg = (color: string, hide: boolean) => `
@@ -21,7 +22,8 @@ const svg = (color: string, hide: boolean) => `
 </svg>`;
 
 export function setFavicon(color: string | null | undefined, hide = false): void {
-	color = color || cssVar('--primary');
+	// The color is written into SVG markup below, so anything that isn't a plain hex color is replaced by the default
+	color = color && isHex(color) ? color : cssVar('--primary');
 
 	const icon = svg(color, hide);
 	const wrapper = document.createElement('div');
