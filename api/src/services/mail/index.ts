@@ -1,5 +1,4 @@
 import type { Accountability, SchemaOverview } from '@wbce-d9/types';
-import fse from 'fs-extra';
 import type { Knex } from 'knex';
 import { Liquid } from 'liquidjs';
 import type { SendMailOptions, Transporter } from 'nodemailer';
@@ -16,8 +15,11 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const liquidEngine = new Liquid({
+	// Order matters: custom templates override system ones
 	root: [path.resolve(env['EXTENSIONS_PATH'], 'templates'), path.resolve(__dirname, 'templates')],
 	extname: '.liquid',
+	// Keep "./x" in include/layout resolved from the roots, as before renderFile was used (GHSA-mf59-3w52-vvfv)
+	relativeReference: false,
 });
 
 export type EmailOptions = SendMailOptions & {
@@ -81,19 +83,16 @@ export class MailService {
 	}
 
 	private async renderTemplate(template: string, variables: Record<string, any>) {
-		const customTemplatePath = path.resolve(env['EXTENSIONS_PATH'], 'templates', template + '.liquid');
-		const systemTemplatePath = path.join(__dirname, 'templates', template + '.liquid');
+		// Lookup is done by liquidjs, confined to its roots: custom templates first, then system ones
+		try {
+			return await liquidEngine.renderFile(template + '.liquid', variables);
+		} catch (err) {
+			if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+				throw new InvalidPayloadException(`Template "${template}" doesn't exist.`);
+			}
 
-		const templatePath = (await fse.pathExists(customTemplatePath)) ? customTemplatePath : systemTemplatePath;
-
-		if ((await fse.pathExists(templatePath)) === false) {
-			throw new InvalidPayloadException(`Template "${template}" doesn't exist.`);
+			throw err;
 		}
-
-		const templateString = await fse.readFile(templatePath, 'utf8');
-		const html = await liquidEngine.parseAndRender(templateString, variables);
-
-		return html;
 	}
 
 	private async getDefaultTemplateData() {
