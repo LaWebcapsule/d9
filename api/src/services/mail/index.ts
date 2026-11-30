@@ -18,8 +18,6 @@ const liquidEngine = new Liquid({
 	// Order matters: custom templates override system ones
 	root: [path.resolve(env['EXTENSIONS_PATH'], 'templates'), path.resolve(__dirname, 'templates')],
 	extname: '.liquid',
-	// Keep "./x" in include/layout resolved from the roots, as before renderFile was used (GHSA-mf59-3w52-vvfv)
-	relativeReference: false,
 });
 
 export type EmailOptions = SendMailOptions & {
