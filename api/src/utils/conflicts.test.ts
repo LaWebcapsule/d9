@@ -814,6 +814,7 @@ describe('edit conflicts', () => {
 
 			// A deleted item and an item that can't be read can't be told apart
 			expect(hidden).toEqual(deleted);
+
 			expect(hidden[0]).toEqual([
 				{ collection: 'articles_translations', key: 10, action: 'update', type: 'unavailable' },
 			]);
