@@ -19,7 +19,8 @@ export type Alterations = {
 	update: {
 		[key: string]: any;
 	}[];
-	delete: (number | string)[];
+	/** Primary keys, or objects of the primary key and the conditions for deleting the item */
+	delete: (number | string | { [key: string]: any })[];
 };
 
 export type MutationOptions = {

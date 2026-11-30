@@ -2,9 +2,10 @@ import type { Accountability, FieldFilter, SchemaOverview } from '@wbce-d9/types
 import { stableStringify, validatePayload } from '@wbce-d9/utils';
 import Joi from 'joi';
 import type { Knex } from 'knex';
+import { uniq } from 'lodash-es';
 import { webcrypto } from 'node:crypto';
-import { ForbiddenException } from '../exceptions/forbidden.js';
 import { InvalidPayloadException } from '../exceptions/invalid-payload.js';
+import { ItemsService } from '../services/items.js';
 import type { Item, PrimaryKey } from '../types/index.js';
 
 /**
@@ -18,21 +19,28 @@ export type OnlyIfCondition = { _sha256: string } | { _eq: unknown };
  */
 export type OnlyIf = Record<string, OnlyIfCondition>;
 
+/**
+ * The conditions for a single item
+ */
+export type ItemConditions = { key: PrimaryKey; onlyIf: OnlyIf };
+
 export type Conflict = {
 	collection: string;
 	key: PrimaryKey;
 	/** What the client tried to do with the item */
 	action: 'update' | 'delete';
-	/** `changed`: the field was changed by someone else, `deleted`: the item doesn't exist anymore */
-	type: 'changed' | 'deleted';
+	/**
+	 * `changed`: the field was changed by someone else, `unavailable`: the item doesn't exist anymore or the user
+	 * isn't allowed to read it. The two can't be told apart, otherwise the API would tell which items exist.
+	 */
+	type: 'changed' | 'unavailable';
 	field?: string;
 	/** Current value of the field */
 	current?: unknown;
 };
 
 /**
- * Reserved key for information about a mutation that isn't part of the item itself. Items can contain
- * `onlyIf`, nested o2m alterations `deleteOnlyIf`.
+ * Reserved key for information about a mutation that isn't part of the item itself, currently only `onlyIf`
  */
 export const META_KEY = '$__meta';
 
@@ -51,6 +59,8 @@ const onlyIfSchema = Joi.object().pattern(
 		.required()
 );
 
+const metaSchema = Joi.object({ onlyIf: onlyIfSchema }).required();
+
 /**
  * Same result as `sha256Digest` in @wbce-d9/utils, which the clients use, without blocking the event loop
  */
@@ -67,26 +77,7 @@ export function extractOnlyIf<T extends Partial<Item>>(data: T): { data: T; only
 
 	const { [META_KEY]: meta, ...rest } = data;
 
-	const { onlyIf } = validateMeta(meta, { onlyIf: onlyIfSchema });
-
-	return { data: rest as T, onlyIf: (onlyIf as OnlyIf | undefined) ?? null };
-}
-
-/**
- * Validate and return the conditions for deleting items of a nested o2m alterations object, by primary key
- */
-export function extractDeleteOnlyIf(alterations: Record<string, any>): Record<string, OnlyIf> | null {
-	if (!(META_KEY in alterations)) return null;
-
-	const { deleteOnlyIf } = validateMeta(alterations[META_KEY], {
-		deleteOnlyIf: Joi.object().pattern(Joi.string(), onlyIfSchema.required()),
-	});
-
-	return (deleteOnlyIf as Record<string, OnlyIf> | undefined) ?? null;
-}
-
-function validateMeta(meta: unknown, keys: Record<string, Joi.Schema>): Record<string, unknown> {
-	const { error } = Joi.object(keys).required().validate(meta);
+	const { error } = metaSchema.validate(meta);
 
 	if (error) {
 		throw new InvalidPayloadException(
@@ -94,7 +85,40 @@ function validateMeta(meta: unknown, keys: Record<string, Joi.Schema>): Record<s
 		);
 	}
 
-	return meta as Record<string, unknown>;
+	return { data: rest as T, onlyIf: ((meta as { onlyIf?: OnlyIf }).onlyIf as OnlyIf | undefined) ?? null };
+}
+
+/**
+ * Items to delete are primary keys, or objects of the primary key and the conditions for deleting the item:
+ * `[9, { id: 12, $__meta: { onlyIf: {…} } }]`. Returns the keys, and the conditions of the items that have any.
+ */
+export function extractDeleteConditions(
+	items: (PrimaryKey | Item)[],
+	primaryKeyField: string
+): { keys: PrimaryKey[]; conditions: ItemConditions[] } {
+	const keys: PrimaryKey[] = [];
+	const conditions: ItemConditions[] = [];
+
+	for (const item of items) {
+		if (typeof item !== 'object' || item === null) {
+			keys.push(item);
+			continue;
+		}
+
+		const { data, onlyIf } = extractOnlyIf(item);
+		const key = data[primaryKeyField];
+
+		if ((typeof key !== 'string' && typeof key !== 'number') || Object.keys(data).length !== 1) {
+			throw new InvalidPayloadException(
+				`Items to delete are primary keys, or objects of the primary key "${primaryKeyField}" and "${META_KEY}".`
+			);
+		}
+
+		keys.push(key);
+		if (onlyIf) conditions.push({ key, onlyIf });
+	}
+
+	return { keys, conditions };
 }
 
 type DetectConflictsOptions = {
@@ -102,8 +126,8 @@ type DetectConflictsOptions = {
 	schema: SchemaOverview;
 	accountability: Accountability | null;
 	collection: string;
-	keys: PrimaryKey[];
-	onlyIf: OnlyIf;
+	/** The items to check, with the conditions for each of them */
+	items: ItemConditions[];
 	action: 'update' | 'delete';
 	emitEvents?: boolean | undefined;
 };
@@ -112,31 +136,44 @@ type DetectConflictsOptions = {
  * Check the conditions sent by the client against the current values in the database.
  * Has to be called inside the transaction that does the mutation: the rows are locked until the
  * transaction finishes, so nobody can change them between the check and the write.
+ *
+ * The values are read with the permissions and the read hooks of the user, so conditions on fields the user
+ * isn't allowed to read are rejected. Items that can't be read are reported as `unavailable`, whether they
+ * exist or not.
  */
 export async function detectConflicts(options: DetectConflictsOptions): Promise<Conflict[]> {
-	const { schema, collection, keys, onlyIf, action } = options;
+	const { knex, schema, accountability, collection, items, action, emitEvents } = options;
 
-	if (keys.length === 0) return [];
+	if (items.length === 0) return [];
 
-	const collectionInfo = schema.collections[collection]!;
-	const primaryKeyField = collectionInfo.primary;
+	const primaryKeyField = schema.collections[collection]!.primary;
+	const fields = uniq(items.flatMap((item) => Object.keys(item.onlyIf)));
 
-	const fields = Object.keys(onlyIf).filter((field) => {
-		const fieldInfo = collectionInfo.fields[field];
-		if (!fieldInfo || fieldInfo.alias || field === primaryKeyField) return false;
-		return !fieldInfo.special?.some((special) => UNCHECKED_SPECIALS.includes(special));
-	});
+	validateConditionFields(schema, collection, fields);
 
-	const rows = await readAndLockItems({ ...options, fields });
+	const itemsService = new ItemsService(collection, { knex, schema, accountability });
+
+	// A separate read after locking could return the values of an older snapshot (MySQL / MariaDB with
+	// REPEATABLE READ), when the transaction already read something before, as is the case for nested items
+	const rows = await itemsService.readMany(
+		items.map((item) => item.key),
+		// Oracle applies a limit by wrapping the query, which then can't lock rows anymore
+		{ fields: fields.length > 0 ? fields : [primaryKeyField], limit: -1 },
+		// The primary key isn't requested, but needed to tell the rows apart
+		{ forUpdate: true, stripNonRequested: false, ...(emitEvents !== undefined && { emitEvents }) }
+	);
+
 	const conflicts: Conflict[] = [];
 
-	for (const row of rows) {
-		const key = keys.find((key) => String(key) === String(row[primaryKeyField])) ?? row[primaryKeyField];
+	for (const { key, onlyIf } of items) {
+		const row = rows.find((row) => String(row[primaryKeyField]) === String(key));
 
-		// Fields the user can't read are not part of the row: the result would tell if a guessed value is right
-		const readableFields = fields.filter((field) => field in row);
+		if (!row) {
+			conflicts.push({ collection, key, action, type: 'unavailable' });
+			continue;
+		}
 
-		for (const field of await getUnmetConditions(row, readableFields, onlyIf)) {
+		for (const field of await getUnmetConditions(row, onlyIf)) {
 			conflicts.push({ collection, key, action, type: 'changed', field, current: row[field] });
 		}
 	}
@@ -145,54 +182,42 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 }
 
 /**
- * Read the current values with the permissions and hooks of the user, with the query that locks the rows.
- * A separate read after locking could return the values of an older snapshot (MySQL / MariaDB with
- * REPEATABLE READ), when the transaction already read something before, as is the case for nested items.
- * Items the user isn't allowed to read are left out.
+ * The keys without the items that are reported as unavailable
  */
-async function readAndLockItems(options: DetectConflictsOptions & { fields: string[] }): Promise<Item[]> {
-	const { knex, schema, accountability, collection, keys, fields, emitEvents } = options;
-
-	// Requesting a single field the user can't read would make the whole read fail
-	const readableFields = getReadableFields(accountability, collection, fields);
-
-	if (readableFields.length === 0) return [];
-
-	const { ItemsService } = await import('../services/items.js');
-	const itemsService = new ItemsService(collection, { knex, schema, accountability });
-
-	try {
-		return await itemsService.readMany(
-			keys,
-			// Oracle applies a limit by wrapping the query, which then can't lock rows anymore
-			{ fields: readableFields, limit: -1 },
-			// The primary key isn't requested, but needed to tell the rows apart
-			{ forUpdate: true, stripNonRequested: false, ...(emitEvents !== undefined && { emitEvents }) }
-		);
-	} catch (error) {
-		// No read access to the collection, nothing to compare
-		if (error instanceof ForbiddenException) return [];
-		throw error;
-	}
-}
-
-function getReadableFields(accountability: Accountability | null, collection: string, fields: string[]): string[] {
-	if (!accountability || accountability.admin === true) return fields;
-
-	const permission = accountability.permissions?.find(
-		(permission) => permission.collection === collection && permission.action === 'read'
+export function withoutUnavailable(keys: PrimaryKey[], conflicts: Conflict[]): PrimaryKey[] {
+	const unavailable = new Set(
+		conflicts.filter((conflict) => conflict.type === 'unavailable').map((conflict) => String(conflict.key))
 	);
 
-	const allowedFields = permission?.fields ?? [];
+	return keys.filter((key) => !unavailable.has(String(key)));
+}
 
-	return allowedFields.includes('*') ? fields : fields.filter((field) => allowedFields.includes(field));
+/**
+ * Only fields that are returned as they are stored can be compared
+ */
+function validateConditionFields(schema: SchemaOverview, collection: string, fields: string[]) {
+	const collectionInfo = schema.collections[collection]!;
+
+	for (const field of fields) {
+		const fieldInfo = collectionInfo.fields[field];
+
+		if (!fieldInfo) {
+			throw new InvalidPayloadException(`Invalid "${META_KEY}": field "${field}" doesn't exist in "${collection}".`);
+		}
+
+		if (fieldInfo.alias || fieldInfo.special?.some((special) => UNCHECKED_SPECIALS.includes(special))) {
+			throw new InvalidPayloadException(`Invalid "${META_KEY}": field "${field}" can't be compared.`);
+		}
+	}
 }
 
 /**
  * Validate the current values against the conditions, the same way permission rules are validated
  * against a payload. Returns the fields with a condition that isn't met.
  */
-async function getUnmetConditions(row: Item, fields: string[], onlyIf: OnlyIf): Promise<string[]> {
+async function getUnmetConditions(row: Item, onlyIf: OnlyIf): Promise<string[]> {
+	const fields = Object.keys(onlyIf);
+
 	if (fields.length === 0) return [];
 
 	const digests: Record<string, string> = {};
@@ -212,58 +237,4 @@ async function getUnmetConditions(row: Item, fields: string[], onlyIf: OnlyIf): 
 	const errors = validatePayload({ _and: rules }, digests, { requireAll: true });
 
 	return errors.flatMap((error) => error.details.map((detail) => String(detail.path[0])));
-}
-
-/**
- * Returns the keys of the items that don't exist anymore, when the user is allowed to know they were
- * deleted: they can read the activity of the deletion. Anyone else could use the result to find out
- * which items exist.
- */
-export async function getDeletedKeys(context: {
-	knex: Knex;
-	schema: SchemaOverview;
-	accountability: Accountability | null;
-	collection: string;
-	keys: PrimaryKey[];
-	emitEvents?: boolean | undefined;
-}): Promise<PrimaryKey[]> {
-	const { knex, schema, accountability, collection, keys, emitEvents } = context;
-	const primaryKeyField = schema.collections[collection]!.primary;
-
-	const existingKeys = (await knex.select(primaryKeyField).from(collection).whereIn(primaryKeyField, keys)).map((row) =>
-		String(row[primaryKeyField])
-	);
-
-	const missingKeys = keys.filter((key) => !existingKeys.includes(String(key)));
-
-	if (missingKeys.length === 0) return [];
-
-	const { ActivityService } = await import('../services/activity.js');
-	const activityService = new ActivityService({ knex, schema, accountability });
-
-	let deletions: Item[];
-
-	try {
-		deletions = await activityService.readByQuery(
-			{
-				fields: ['item'],
-				filter: {
-					_and: [
-						{ collection: { _eq: collection } },
-						{ action: { _eq: 'delete' } },
-						{ item: { _in: missingKeys.map(String) } },
-					],
-				},
-				limit: -1,
-			},
-			emitEvents !== undefined ? { emitEvents } : undefined
-		);
-	} catch (error) {
-		if (error instanceof ForbiddenException) return [];
-		throw error;
-	}
-
-	const deletedKeys = new Set(deletions.map((deletion) => String(deletion['item'])));
-
-	return missingKeys.filter((key) => deletedKeys.has(String(key)));
 }

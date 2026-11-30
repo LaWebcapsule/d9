@@ -157,14 +157,13 @@ describe('stripMeta', () => {
 			translations: {
 				create: [],
 				update: [{ id: 10, body: 'Body', $__meta: { onlyIf: { body: 'hash' } } }],
-				delete: [11],
-				$__meta: { deleteOnlyIf: { 11: { body: 'hash' } } },
+				delete: [11, { id: 12, $__meta: { onlyIf: { body: 'hash' } } }],
 			},
 		};
 
 		expect(stripMeta(edits)).toEqual({
 			title: 'Title',
-			translations: { create: [], update: [{ id: 10, body: 'Body' }], delete: [11] },
+			translations: { create: [], update: [{ id: 10, body: 'Body' }], delete: [11, 12] },
 		});
 	});
 });
@@ -244,16 +243,21 @@ describe('resolveEditConflicts', () => {
 		});
 	});
 
-	test('keeping theirs puts the current value into the edits', () => {
+	test('keeping theirs drops the field from the edits, their version is already saved', () => {
 		const result = resolve([changedTitle, changedBody], ['theirs', 'theirs']);
 
-		expect(result.edits.title).toBe('Theirs');
-		expect(result.rootOnlyIf).toEqual({ title: { _sha256: sha256Digest('Theirs') } });
-		expect(result.edits.translations.update[0].body).toBe('Their body');
+		expect(result.edits).not.toHaveProperty('title');
+		expect(result.rootOnlyIf).toEqual({});
+		expect(result.edits.translations.update[0]).toEqual({ id: 10, $__meta: { onlyIf: {} } });
 	});
 
-	test('restores a deleted nested item with the local changes, or discards them', () => {
-		const deleted: EditConflict = { collection: 'articles_translations', key: 10, action: 'update', type: 'deleted' };
+	test('restores an unavailable nested item with the local changes, or discards them', () => {
+		const deleted: EditConflict = {
+			collection: 'articles_translations',
+			key: 10,
+			action: 'update',
+			type: 'unavailable',
+		};
 
 		const mine = resolve([deleted], ['mine']);
 		expect(mine.edits.translations.update).toEqual([]);
@@ -277,18 +281,45 @@ describe('resolveEditConflicts', () => {
 			translations: {
 				create: [],
 				update: [],
-				delete: [11],
-				$__meta: { deleteOnlyIf: { 11: { body: { _sha256: sha256Digest('Old') } } } },
+				delete: [9, { id: 11, $__meta: { onlyIf: { body: { _sha256: sha256Digest('Old') } } } }],
 			},
 		});
 
+		// Deleting anyway doesn't need a check anymore
 		const mine = resolve([deleteChanged], ['mine'], input() as any);
-		expect(mine.edits.translations.delete).toEqual([11]);
-		expect(mine.edits.translations.$__meta.deleteOnlyIf).toEqual({});
+		expect(mine.edits.translations.delete).toEqual([9, 11]);
 
 		const theirs = resolve([deleteChanged], ['theirs'], input() as any);
-		expect(theirs.edits.translations.delete).toEqual([]);
-		expect(theirs.edits.translations.$__meta.deleteOnlyIf).toEqual({});
+		expect(theirs.edits.translations.delete).toEqual([9]);
+	});
+
+	test('drops deleting a nested item that is gone already', () => {
+		const deleteUnavailable: EditConflict = {
+			collection: 'articles_translations',
+			key: 11,
+			action: 'delete',
+			type: 'unavailable',
+		};
+
+		const input = { translations: { create: [], update: [], delete: [{ id: 11, $__meta: { onlyIf: {} } }] } };
+
+		expect(resolve([deleteUnavailable], ['mine'], input as any).edits.translations.delete).toEqual([]);
+	});
+
+	test('creates an unavailable many-to-one item again, or leaves the relation as it is', () => {
+		const authorUnavailable: EditConflict = { collection: 'users', key: 'u1', action: 'update', type: 'unavailable' };
+
+		const input = () => ({
+			title: 'Mine',
+			author: { id: 'u1', name: 'Jane Doe', $__meta: { onlyIf: { name: { _sha256: sha256Digest('Jane') } } } },
+		});
+
+		expect(resolve([authorUnavailable], ['mine'], input() as any).edits).toEqual({
+			title: 'Mine',
+			author: { name: 'Jane Doe' },
+		});
+
+		expect(resolve([authorUnavailable], ['theirs'], input() as any).edits).toEqual({ title: 'Mine' });
 	});
 
 	test('does not change the passed edits', () => {

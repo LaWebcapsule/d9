@@ -372,25 +372,27 @@ Each condition has one of these operators:
 ```
 
 System fields like `date_updated` can be checked too, for example to make sure nothing in the item changed since it was
-loaded. Concealed and hashed fields can't be checked, their conditions are ignored.
+loaded. Conditions on fields that don't exist, alias fields, and concealed or hashed fields are rejected with `400`, as
+these fields can't be compared.
 
-`$__meta.onlyIf` also works in nested items, for example in the `update` items of a translations field. To check items
-before deleting them, add `deleteOnlyIf` to the `$__meta` of the nested changes, with the conditions by primary key:
+`$__meta.onlyIf` also works in nested items, for example in the `update` items of a translations field or a nested
+many-to-one item. To check items before deleting them, pass an object of the primary key and `$__meta` instead of the
+primary key in the nested `delete` list. Plain primary keys are deleted without a check:
 
 ```json
 {
 	"translations": {
 		"create": [],
 		"update": [{ "id": 7, "body": "Updated text", "$__meta": { "onlyIf": { "body": { "_sha256": "<digest>" } } } }],
-		"delete": [9],
-		"$__meta": { "deleteOnlyIf": { "9": { "body": { "_sha256": "<digest>" } } } }
+		"delete": [8, { "id": 9, "$__meta": { "onlyIf": { "body": { "_sha256": "<digest>" } } } }]
 	}
 }
 ```
 
-If any of the conditions isn't met, or an updated item doesn't exist anymore, nothing is saved and the API responds with
-`409` and the error code `CONFLICT`. `extensions.conflicts` lists every conflict with the current value. Fields without
-a condition are not checked. Without conditions, the last update wins.
+If any of the conditions isn't met, or an item with conditions can't be found, nothing is saved and the API responds
+with `409` and the error code `CONFLICT`. `extensions.conflicts` lists every conflict: `changed` with the field and its
+current value, or `unavailable` when the item doesn't exist anymore or you're not allowed to read it. Fields without a
+condition are not checked. Without conditions, the last update wins.
 
 ```json
 {
@@ -407,6 +409,12 @@ a condition are not checked. Without conditions, the last update wins.
 						"type": "changed",
 						"field": "title",
 						"current": "A title someone else saved"
+					},
+					{
+						"collection": "articles_translations",
+						"key": 9,
+						"action": "delete",
+						"type": "unavailable"
 					}
 				]
 			}
@@ -417,10 +425,21 @@ a condition are not checked. Without conditions, the last update wins.
 
 ::: tip Permissions
 
-- The current values are read with your permissions and read hooks. Fields and items you're not allowed to read are not
-  compared, so a conflict can't be used to guess their value.
-- An item that doesn't exist anymore is only reported as a conflict when you're allowed to read the activity of its
-  deletion. Otherwise, the API responds with `403`, as it does for any item you can't access.
+- The current values are read with your permissions and read hooks. A condition on a field you're not allowed to read is
+  rejected with `403`, it can't be used to guess the value.
+- Items that were deleted and items you're not allowed to read are both reported as `unavailable`, the API doesn't tell
+  them apart. To find out whether an item was deleted, read the `delete` activity of the item, if you're allowed to.
+
+:::
+
+::: tip Limitations
+
+- Conditions are only supported by the REST API. GraphQL can't send `$__meta`.
+- Creating items ignores the conditions. Deleting items through `DELETE /items/:collection` doesn't support them yet,
+  only the nested `delete` list does.
+- The Data Studio sends conditions on the item page of the Content module, including the items edited in its relational
+  interfaces. Other pages, like users, files, roles, settings and batch editing, save without conditions, so the last
+  save wins there.
 
 :::
 

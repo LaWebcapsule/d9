@@ -301,23 +301,10 @@ describe('Edit conflicts', () => {
 
 		const { edits, save } = await setup(false, { detectConflicts: false });
 
-		// The relational interfaces add the conditions of nested items on every page
-		edits.value = {
-			title: 'Mine',
-			translations: {
-				create: [],
-				update: [{ id: 10, body: 'Mine', $__meta: { onlyIf: { body: { _sha256: sha256Digest('Body') } } } }],
-				delete: [11],
-				$__meta: { deleteOnlyIf: { 11: { body: { _sha256: sha256Digest('Other') } } } },
-			},
-		};
-
+		edits.value = { title: 'Mine' };
 		await save();
 
-		expect(api.patch).toHaveBeenCalledWith('/items/test/1', {
-			title: 'Mine',
-			translations: { create: [], update: [{ id: 10, body: 'Mine' }], delete: [11] },
-		});
+		expect(api.patch).toHaveBeenCalledWith('/items/test/1', { title: 'Mine' });
 	});
 
 	test('keeps the edits and exposes the conflicts on a 409', async () => {
@@ -376,16 +363,42 @@ describe('Edit conflicts', () => {
 
 	test('resolves the conflicts of a singleton', async () => {
 		vi.mocked(api.patch).mockRejectedValueOnce(conflictError);
-		vi.mocked(api.patch).mockResolvedValueOnce({ data: { data: { id: 1, title: 'Theirs', status: 'draft' } } });
+		vi.mocked(api.patch).mockResolvedValueOnce({ data: { data: { id: 1, title: 'Theirs', status: 'archived' } } });
 
 		const { edits, save, resolveConflicts } = await setup(true);
+
+		edits.value = { title: 'Mine', status: 'archived' };
+		await save().catch(() => undefined);
+		await resolveConflicts(['theirs']);
+
+		expect(api.patch).toHaveBeenLastCalledWith('/items/test', {
+			status: 'archived',
+			$__meta: { onlyIf: { status: { _sha256: sha256Digest('draft') } } },
+		});
+	});
+
+	test('keeping their version drops the field from the edits and shows their value', async () => {
+		vi.mocked(api.patch).mockRejectedValueOnce(conflictError);
+
+		const { edits, item, save, conflicts, resolveConflicts } = await setup();
 
 		edits.value = { title: 'Mine' };
 		await save().catch(() => undefined);
 		await resolveConflicts(['theirs']);
 
-		expect(api.patch).toHaveBeenLastCalledWith('/items/test', {
-			title: 'Theirs',
+		// Nothing left to save
+		expect(api.patch).toHaveBeenCalledTimes(1);
+		expect(edits.value).toEqual({});
+		expect(item.value?.['title']).toBe('Theirs');
+		expect(conflicts.value).toBeNull();
+
+		// Editing the field again is based on their value
+		vi.mocked(api.patch).mockResolvedValueOnce({ data: { data: { id: 1, title: 'Again', status: 'draft' } } });
+		edits.value = { title: 'Again' };
+		await save();
+
+		expect(api.patch).toHaveBeenLastCalledWith('/items/test/1', {
+			title: 'Again',
 			$__meta: { onlyIf: { title: { _sha256: sha256Digest('Theirs') } } },
 		});
 	});
@@ -395,10 +408,20 @@ describe('Edit conflicts', () => {
 
 		const { edits, saveAsCopy } = await setup();
 
-		edits.value = { title: 'Mine', meta: { $__meta: { onlyIf: { a: 'hash' } }, nested: true } };
+		edits.value = {
+			title: 'Mine',
+			meta: { $__meta: { onlyIf: { a: 'hash' } }, nested: true },
+			list: { create: [], update: [], delete: [1, { id: 2, $__meta: { onlyIf: {} } }] },
+		};
+
 		await saveAsCopy();
 
-		expect(api.post).toHaveBeenCalledWith('/items/test', { title: 'Mine', status: 'draft', meta: { nested: true } });
+		expect(api.post).toHaveBeenCalledWith('/items/test', {
+			title: 'Mine',
+			status: 'draft',
+			meta: { nested: true },
+			list: { create: [], update: [], delete: [1, 2] },
+		});
 	});
 
 	test('copies the loaded values when the item was deleted in the meantime', async () => {

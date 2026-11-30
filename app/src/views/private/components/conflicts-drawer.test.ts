@@ -172,3 +172,59 @@ describe('last change', () => {
 		expect(element.exists()).toBe(false);
 	});
 });
+
+describe('unavailable items', () => {
+	const messages = {
+		edit_conflicts: {
+			deleted_by: 'Deleted by {user} {time}',
+			item_deleted: 'item deleted',
+			item_unavailable: 'item unavailable',
+			nested_deleted: 'nested deleted',
+			nested_unavailable: 'nested unavailable',
+		},
+	};
+
+	async function mountUnavailable(conflict: Partial<EditConflict>, activity: Record<string, any>[] | null) {
+		vi.mocked(api.get).mockImplementation(async (url: string) => {
+			if (url === '/activity' && activity) return { data: { data: activity } };
+			if (url === '/users') return { data: { data: [{ id: 'user-jane', first_name: 'Jane', last_name: 'Doe' }] } };
+			throw new Error('Forbidden');
+		});
+
+		i18n.global.mergeLocaleMessage('en-US', messages);
+
+		const wrapper = mountDrawer({ type: 'unavailable', ...conflict }, {});
+		await flushPromises();
+		return wrapper;
+	}
+
+	test('are shown as deleted when the activity of the deletion can be read', async () => {
+		const wrapper = await mountUnavailable({}, [{ user: 'user-jane', timestamp: '2026-11-13T10:00:00.000Z' }]);
+
+		expect(api.get).toHaveBeenCalledWith('/activity', {
+			params: expect.objectContaining({
+				filter: { collection: { _eq: 'articles' }, item: { _eq: '1' }, action: { _eq: 'delete' } },
+			}),
+		});
+
+		expect(wrapper.find('.v-notice:not(:first-child)').text()).toBe('item deleted');
+		expect(wrapper.find('.changed-by').text()).toContain('Deleted by Jane Doe');
+	});
+
+	test.each([
+		['the activity of the deletion can not be read', null],
+		['there is no activity of a deletion', []],
+	])('are not shown as deleted when %s', async (_title, activity) => {
+		const wrapper = await mountUnavailable({ collection: 'articles_translations', key: 10 }, activity);
+
+		expect(wrapper.text()).toContain('nested unavailable');
+		expect(wrapper.find('.changed-by').exists()).toBe(false);
+	});
+
+	test('can not be resolved for the item itself', async () => {
+		const wrapper = await mountUnavailable({}, []);
+
+		expect(wrapper.text()).toContain('item unavailable');
+		expect(wrapper.find('v-button-stub').attributes('disabled')).toBe('true');
+	});
+});

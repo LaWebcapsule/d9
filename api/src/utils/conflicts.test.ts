@@ -61,6 +61,20 @@ const schema = {
 				date_updated: field('date_updated', 'timestamp', { special: ['date-updated'] }),
 				secret: field('secret', 'string', { special: ['conceal'] }),
 				translations: field('translations', 'alias', { alias: true, special: ['translations'] }),
+				comments: field('comments', 'alias', { alias: true, special: ['o2m'] }),
+			},
+		},
+		comments: {
+			collection: 'comments',
+			primary: 'id',
+			singleton: false,
+			note: null,
+			sortField: null,
+			accountability: null,
+			fields: {
+				id: field('id', 'integer', { nullable: false, defaultValue: 'AUTO_INCREMENT' }),
+				article: field('article', 'integer'),
+				text: field('text', 'string'),
 			},
 		},
 		authors: {
@@ -142,19 +156,28 @@ const schema = {
 				sort_field: null,
 			},
 		},
+		{
+			collection: 'comments',
+			field: 'article',
+			related_collection: 'articles',
+			schema: null,
+			meta: {
+				id: 3,
+				many_collection: 'comments',
+				many_field: 'article',
+				one_collection: 'articles',
+				one_field: 'comments',
+				one_allowed_collections: null,
+				one_collection_field: null,
+				one_deselect_action: 'nullify',
+				junction_field: null,
+				sort_field: null,
+			},
+		},
 	],
 } as unknown as SchemaOverview;
 
 const admin = { role: null, admin: true, user: 'ccd3fbd7-8dc0-4b0c-8a46-c8e3a63fdb08' };
-const otherUser = '4b3c2d1e-0f9a-4b8c-8d7e-6f5a4b3c2d1e';
-
-/**
- * Delete an item like the API does, with the activity of the deletion
- */
-async function deleteWithActivity(collection: string, key: number, user = otherUser) {
-	await db(collection).where({ id: key }).delete();
-	await db('directus_activity').insert({ action: 'delete', user, collection, item: String(key) });
-}
 
 function service(collection = 'articles') {
 	return new ItemsService(collection, { knex: db, schema, accountability: admin });
@@ -214,6 +237,12 @@ beforeAll(async () => {
 		table.string('languages_code');
 		table.text('body');
 	});
+
+	await db.schema.createTable('comments', (table) => {
+		table.increments('id');
+		table.integer('article');
+		table.string('text');
+	});
 });
 
 afterAll(async () => {
@@ -225,6 +254,7 @@ beforeEach(async () => {
 	await db('authors').delete();
 	await db('articles_translations').delete();
 	await db('directus_activity').delete();
+	await db('comments').delete();
 
 	await db('authors').insert({ id: 5, name: 'Jane' });
 
@@ -240,6 +270,8 @@ beforeEach(async () => {
 		{ id: 10, articles_id: 1, languages_code: 'en', body: 'English' },
 		{ id: 11, articles_id: 1, languages_code: 'de', body: 'Deutsch' },
 	]);
+
+	await db('comments').insert({ id: 20, article: 1, text: 'Nice' });
 });
 
 describe('edit conflicts', () => {
@@ -305,26 +337,32 @@ describe('edit conflicts', () => {
 		expect(row.status).toBe('draft');
 	});
 
-	it('ignores unknown fields, concealed fields and fields without a condition', async () => {
-		await db('articles').where({ id: 1 }).update({ secret: 'changed', status: 'archived' });
+	it('ignores fields without a condition', async () => {
+		await db('articles').where({ id: 1 }).update({ status: 'archived' });
 
 		await service().updateOne(
 			1,
-			{
-				title: 'Mine',
-				status: 'published',
-				$__meta: {
-					onlyIf: {
-						title: { _sha256: sha256Digest('Title') },
-						secret: { _sha256: sha256Digest(null) },
-						unknown: { _sha256: sha256Digest('x') },
-					},
-				},
-			},
+			{ title: 'Mine', status: 'published', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } },
 			{ emitEvents: false }
 		);
 
 		expect((await db('articles').first()).title).toBe('Mine');
+	});
+
+	it.each([
+		['unknown fields', 'unknown'],
+		['concealed fields', 'secret'],
+		['alias fields', 'translations'],
+	])('rejects conditions on %s', async (_title, field) => {
+		await expect(
+			service().updateOne(
+				1,
+				{ title: 'Mine', $__meta: { onlyIf: { [field]: { _sha256: sha256Digest(null) } } } },
+				{ emitEvents: false }
+			)
+		).rejects.toThrow(InvalidPayloadException);
+
+		expect((await db('articles').first()).title).toBe('Title');
 	});
 
 	it('checks system fields, like the date of the last update', async () => {
@@ -468,7 +506,7 @@ describe('edit conflicts', () => {
 	});
 
 	it('reports a conflict when an edited translation was deleted in the meantime', async () => {
-		await deleteWithActivity('articles_translations', 10);
+		await db('articles_translations').where({ id: 10 }).delete();
 
 		const error = await conflictOf(
 			service().updateOne(
@@ -487,25 +525,55 @@ describe('edit conflicts', () => {
 		);
 
 		expect(error.extensions['conflicts']).toMatchObject([
-			{ collection: 'articles_translations', key: 10, action: 'update', type: 'deleted' },
+			{ collection: 'articles_translations', key: 10, action: 'update', type: 'unavailable' },
 		]);
 
+		// Not created again
 		expect(await db('articles_translations').where({ id: 10 })).toHaveLength(0);
 	});
 
-	describe('deleteOnlyIf', () => {
+	it('reports a conflict when an edited many-to-one item was deleted in the meantime', async () => {
+		await db('authors').where({ id: 5 }).delete();
+
+		const error = await conflictOf(
+			service().updateOne(
+				1,
+				{ author: { id: 5, name: 'Jane Doe', $__meta: { onlyIf: { name: { _sha256: sha256Digest('Jane') } } } } },
+				{ emitEvents: false }
+			)
+		);
+
+		expect(error.extensions['conflicts']).toMatchObject([{ collection: 'authors', key: 5, type: 'unavailable' }]);
+		expect(await db('authors')).toHaveLength(0);
+	});
+
+	describe('conditional deletes', () => {
 		const deleteEnglish = {
 			translations: {
 				create: [],
 				update: [],
-				delete: [10],
-				$__meta: {
-					deleteOnlyIf: {
-						10: { body: { _sha256: sha256Digest('English') }, languages_code: { _sha256: sha256Digest('en') } },
+				delete: [
+					{
+						id: 10,
+						$__meta: {
+							onlyIf: { body: { _sha256: sha256Digest('English') }, languages_code: { _sha256: sha256Digest('en') } },
+						},
 					},
-				},
+				],
 			},
 		};
+
+		it('mixes keys with and without conditions', async () => {
+			await db('articles_translations').where({ id: 11 }).update({ body: 'Deutsch (geändert)' });
+
+			await service().updateOne(
+				1,
+				{ translations: { ...deleteEnglish.translations, delete: [...deleteEnglish.translations.delete, 11] } },
+				{ emitEvents: false }
+			);
+
+			expect(await db('articles_translations')).toHaveLength(0);
+		});
 
 		it('deletes a row that is unchanged', async () => {
 			await service().updateOne(1, deleteEnglish, { emitEvents: false });
@@ -525,12 +593,83 @@ describe('edit conflicts', () => {
 			expect(await db('articles_translations').where({ id: 10 })).toHaveLength(1);
 		});
 
-		it('accepts deleting a row that is already gone', async () => {
+		it('reports a row that is already gone', async () => {
 			await db('articles_translations').where({ id: 10 }).delete();
 
-			await service().updateOne(1, deleteEnglish, { emitEvents: false });
+			const error = await conflictOf(service().updateOne(1, deleteEnglish, { emitEvents: false }));
 
-			expect(await db('articles_translations')).toHaveLength(1);
+			// Can't be told apart from a row the user isn't allowed to read
+			expect(error.extensions['conflicts']).toEqual([
+				{ collection: 'articles_translations', key: 10, action: 'delete', type: 'unavailable' },
+			]);
+		});
+
+		it.each([
+			['without a primary key', { $__meta: { onlyIf: {} } }],
+			['with other fields', { id: 10, body: 'x', $__meta: { onlyIf: {} } }],
+			['with invalid conditions', { id: 10, $__meta: { onlyIf: { body: 'English' } } }],
+		])('rejects an item to delete %s', async (_title, item) => {
+			await expect(
+				service().updateOne(1, { translations: { create: [], update: [], delete: [item] } }, { emitEvents: false })
+			).rejects.toThrow(InvalidPayloadException);
+
+			expect(await db('articles_translations')).toHaveLength(2);
+		});
+
+		it('checks the conditions directly on deleteMany', async () => {
+			await db('articles_translations').where({ id: 10 }).update({ body: 'English (changed)' });
+
+			const error = await conflictOf(
+				service('articles_translations').deleteMany([10, 11], {
+					emitEvents: false,
+					conditions: [
+						{ key: 10, onlyIf: { body: { _eq: 'English' } } },
+						{ key: 999, onlyIf: { body: { _eq: 'x' } } },
+					],
+				})
+			);
+
+			expect(error.extensions['conflicts']).toEqual([
+				{
+					collection: 'articles_translations',
+					key: 10,
+					action: 'delete',
+					type: 'changed',
+					field: 'body',
+					current: 'English (changed)',
+				},
+				{ collection: 'articles_translations', key: 999, action: 'delete', type: 'unavailable' },
+			]);
+
+			expect(await db('articles_translations')).toHaveLength(2);
+		});
+
+		describe('of items that are only removed from the list', () => {
+			const removeComment = (text: string) => ({
+				comments: {
+					create: [],
+					update: [],
+					delete: [{ id: 20, $__meta: { onlyIf: { text: { _eq: text } } } }],
+				},
+			});
+
+			it('removes an unchanged item', async () => {
+				await service().updateOne(1, removeComment('Nice'), { emitEvents: false });
+
+				expect((await db('comments').first()).article).toBeNull();
+			});
+
+			it('rejects removing an item that was changed in the meantime', async () => {
+				await db('comments').where({ id: 20 }).update({ text: 'Nice (changed)' });
+
+				const error = await conflictOf(service().updateOne(1, removeComment('Nice'), { emitEvents: false }));
+
+				expect(error.extensions['conflicts']).toMatchObject([
+					{ collection: 'comments', key: 20, action: 'delete', type: 'changed', field: 'text' },
+				]);
+
+				expect((await db('comments').first()).article).toBe(1);
+			});
 		});
 	});
 
@@ -556,28 +695,23 @@ describe('edit conflicts', () => {
 		expect(await db('articles').where({ status: 'published' })).toHaveLength(0);
 	});
 
-	it('reports a conflict when the item itself was deleted in the meantime', async () => {
-		await deleteWithActivity('articles', 1);
+	it.each([
+		['was deleted in the meantime', 1],
+		['never existed', 999],
+	])('reports a conflict when the item %s', async (_title, key) => {
+		await db('articles').where({ id: 1 }).delete();
 
 		const error = await conflictOf(
 			service().updateOne(
-				1,
+				key,
 				{ title: 'Mine', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } },
 				{ emitEvents: false }
 			)
 		);
 
-		expect(error.extensions['conflicts']).toMatchObject([{ collection: 'articles', key: 1, type: 'deleted' }]);
-	});
-
-	it('does not report items that never existed as deleted', async () => {
-		await service().updateOne(
-			999,
-			{ title: 'Mine', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } },
-			{ emitEvents: false }
-		);
-
-		expect(await db('articles').where({ id: 999 })).toHaveLength(0);
+		expect(error.extensions['conflicts']).toEqual([
+			{ collection: 'articles', key, action: 'update', type: 'unavailable' },
+		]);
 	});
 
 	it('ignores conditions when creating an item', async () => {
@@ -625,35 +759,67 @@ describe('edit conflicts', () => {
 	});
 
 	describe('permissions', () => {
-		it('does not compare fields the user is not allowed to read', async () => {
-			await db('articles').where({ id: 1 }).update({ title: 'Changed by someone else', status: 'archived' });
-
+		it('rejects conditions on fields the user is not allowed to read', async () => {
 			const editor = editorService([
 				permission('articles', 'read', ['id', 'status']),
 				permission('articles', 'update'),
 			]);
 
-			const error = await conflictOf(
+			// Ignoring the condition would suggest that it was checked
+			await expect(
 				editor.updateOne(
 					1,
-					{
-						title: 'Mine',
-						$__meta: {
-							onlyIf: { title: { _sha256: sha256Digest('Title') }, status: { _sha256: sha256Digest('draft') } },
-						},
-					},
+					{ status: 'published', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } },
 					{ emitEvents: false }
 				)
-			);
+			).rejects.toThrow(ForbiddenException);
 
-			// A conflict on the title would tell that the guessed value is wrong
-			expect(error.extensions['conflicts']).toMatchObject([{ field: 'status', current: 'archived' }]);
-			expect(error.extensions['conflicts']).toHaveLength(1);
+			expect((await db('articles').first()).status).toBe('draft');
 		});
 
-		it('does not compare items the user is not allowed to read', async () => {
-			await db('articles_translations').where({ id: 10 }).update({ body: 'English (changed)' });
+		it('rejects conditions without read access to the collection', async () => {
+			const editor = editorService([permission('articles', 'update')]);
 
+			await expect(
+				editor.updateOne(1, { status: 'published', $__meta: { onlyIf: {} } }, { emitEvents: false })
+			).rejects.toThrow(ForbiddenException);
+		});
+
+		it('reports items the user is not allowed to read like deleted items', async () => {
+			const editor = editorService([
+				permission('articles', 'read'),
+				permission('articles', 'update'),
+				permission('articles_translations', 'read', ['*'], { languages_code: { _eq: 'de' } }),
+				permission('articles_translations', 'update'),
+				permission('articles_translations', 'delete'),
+			]);
+
+			const translationConflicts = async (key: number, action: 'update' | 'delete') => {
+				const item = { id: key, $__meta: { onlyIf: { body: { _sha256: sha256Digest('guess') } } } };
+
+				const translations =
+					action === 'update'
+						? { create: [], update: [{ ...item, body: 'Mine' }], delete: [] }
+						: { create: [], update: [], delete: [item] };
+
+				const error = await conflictOf(editor.updateOne(1, { translations }, { emitEvents: false }));
+				return error.extensions['conflicts'];
+			};
+
+			const hidden = [await translationConflicts(10, 'update'), await translationConflicts(10, 'delete')];
+
+			await db('articles_translations').where({ id: 10 }).delete();
+
+			const deleted = [await translationConflicts(10, 'update'), await translationConflicts(10, 'delete')];
+
+			// A deleted item and an item that can't be read can't be told apart
+			expect(hidden).toEqual(deleted);
+			expect(hidden[0]).toEqual([
+				{ collection: 'articles_translations', key: 10, action: 'update', type: 'unavailable' },
+			]);
+		});
+
+		it('only deletes unchanged items the user is allowed to read', async () => {
 			const editor = editorService([
 				permission('articles', 'read'),
 				permission('articles', 'update'),
@@ -661,107 +827,55 @@ describe('edit conflicts', () => {
 				permission('articles_translations', 'delete'),
 			]);
 
-			await editor.updateOne(
-				1,
-				{
-					translations: {
-						create: [],
-						update: [],
-						delete: [10],
-						$__meta: { deleteOnlyIf: { 10: { body: { _sha256: sha256Digest('guess') } } } },
-					},
-				},
-				{ emitEvents: false }
-			);
-
-			// A conflict would tell that the guessed value is wrong
-			expect(await db('articles_translations').where({ id: 10 })).toHaveLength(0);
-		});
-
-		it('reports a deleted item to users who can read the activity of the deletion', async () => {
-			await deleteWithActivity('articles', 1);
-
-			const editor = editorService([
-				permission('articles', 'read'),
-				permission('articles', 'update', ['*'], { status: { _eq: 'draft' } }),
-				permission('directus_activity', 'read', ['*'], { collection: { _eq: 'articles' } }),
-			]);
-
-			const error = await conflictOf(
-				editor.updateOne(
-					1,
-					{ title: 'Mine', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } },
-					{ emitEvents: false }
-				)
-			);
-
-			expect(error.extensions['conflicts']).toMatchObject([{ collection: 'articles', key: 1, type: 'deleted' }]);
-		});
-
-		it.each([
-			['no read permission for the activity', []],
-			[
-				'no read permission for the activity of others',
-				[permission('directus_activity', 'read', ['*'], { user: { _eq: admin.user } })],
-			],
-		])('does not report a deleted item to users with %s', async (_title, activityPermissions) => {
-			await deleteWithActivity('articles', 1);
-
-			const editor = editorService([
-				permission('articles', 'read'),
-				permission('articles', 'update'),
-				...activityPermissions,
-			]);
-
-			await expect(
-				editor.updateOne(
-					1,
-					{ title: 'Mine', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } },
-					{ emitEvents: false }
-				)
-			).rejects.toThrow(ForbiddenException);
-		});
-
-		it.each([
-			['a filtered update permission', [permission('articles', 'update', ['*'], { status: { _eq: 'draft' } })]],
-			['no update permission', [permission('articles', 'read')]],
-		])('does not tell users with %s whether an item exists', async (_title, permissions) => {
-			await db('articles').where({ id: 1 }).update({ status: 'published' });
-
-			const update = (key: number) =>
-				editorService(permissions).updateOne(key, { title: 'Mine', $__meta: { onlyIf: {} } }, { emitEvents: false });
-
-			// Exists, but isn't theirs to update
-			await expect(update(1)).rejects.toThrow(ForbiddenException);
-			// Doesn't exist
-			await expect(update(999)).rejects.toThrow(ForbiddenException);
-		});
-
-		it('does not tell whether a nested item was deleted without access to the activity', async () => {
-			await deleteWithActivity('articles_translations', 10);
-
-			const editor = editorService([
-				permission('articles', 'read'),
-				permission('articles', 'update'),
-				permission('articles_translations', 'read'),
-				permission('articles_translations', 'update'),
-			]);
-
-			await expect(
+			await conflictOf(
 				editor.updateOne(
 					1,
 					{
 						translations: {
 							create: [],
-							update: [
-								{ id: 10, body: 'English (mine)', $__meta: { onlyIf: { body: { _sha256: sha256Digest('English') } } } },
-							],
-							delete: [],
+							update: [],
+							delete: [{ id: 10, $__meta: { onlyIf: { body: { _sha256: sha256Digest('English') } } } }],
 						},
 					},
 					{ emitEvents: false }
 				)
+			);
+
+			expect(await db('articles_translations').where({ id: 10 })).toHaveLength(1);
+		});
+
+		it.each([
+			['a filtered read permission', [permission('articles', 'read', ['*'], { status: { _eq: 'draft' } })]],
+			['no read permission', []],
+		])('does not tell users with %s whether an item exists', async (_title, permissions) => {
+			await db('articles').where({ id: 1 }).update({ status: 'published' });
+
+			const update = async (key: number) => {
+				const error = await editorService([...permissions, permission('articles', 'update')])
+					.updateOne(key, { title: 'Mine', $__meta: { onlyIf: {} } }, { emitEvents: false })
+					.catch((error) => error);
+
+				const conflicts = error.extensions?.conflicts?.map(
+					({ key: _key, ...conflict }: Record<string, unknown>) => conflict
+				);
+
+				return { name: error.constructor.name, conflicts };
+			};
+
+			expect(await update(1)).toEqual(await update(999));
+		});
+
+		it('checks access to update the item after the conditions', async () => {
+			const editor = editorService([
+				permission('articles', 'read'),
+				permission('articles', 'update', ['*'], { status: { _eq: 'published' } }),
+			]);
+
+			await expect(
+				editor.updateOne(1, { title: 'Mine', $__meta: { onlyIf: { title: { _eq: 'Title' } } } }, { emitEvents: false })
 			).rejects.toThrow(ForbiddenException);
+
+			expect((await db('articles').first()).title).toBe('Title');
 		});
 	});
 
@@ -774,9 +888,7 @@ describe('edit conflicts', () => {
 			return (items as Record<string, any>[]).filter((item) => item['id'] !== 10);
 		}
 
-		it('does not compare items that read hooks hide from the user', async () => {
-			await db('articles_translations').where({ id: 10 }).update({ body: 'English (changed)' });
-
+		it('reports items that read hooks hide from the user as unavailable', async () => {
 			emitter.onFilter('articles_translations.items.read', hideTranslations);
 
 			const update = {
@@ -789,9 +901,10 @@ describe('edit conflicts', () => {
 				},
 			};
 
-			await service().updateOne(1, update);
+			const error = await conflictOf(service().updateOne(1, update));
 
-			expect((await db('articles_translations').where({ id: 10 }).first()).body).toBe('English (mine)');
+			expect(error.extensions['conflicts']).toMatchObject([{ key: 10, type: 'unavailable' }]);
+			expect((await db('articles_translations').where({ id: 10 }).first()).body).toBe('English');
 		});
 	});
 });

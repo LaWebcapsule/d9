@@ -10,6 +10,7 @@ import {
 	META_KEY,
 	OnlyIf,
 	getOnlyIf,
+	provideDetectConflicts,
 	resolveEditConflicts,
 	stripMeta,
 	withOnlyIf,
@@ -65,6 +66,10 @@ export function useItem(
 	{ detectConflicts = false }: UseItemOptions = {}
 ): UsableItem {
 	const { info: collectionInfo, primaryKeyField } = useCollection(collection);
+
+	// Nested items get their conditions from the relational interfaces and item drawers on this page
+	provideDetectConflicts(detectConflicts);
+
 	const item = ref<Record<string, any> | null>(null);
 	const error = ref<any>(null);
 	const validationErrors = ref<any[]>([]);
@@ -180,10 +185,7 @@ export function useItem(
 					title: i18n.global.t('item_create_success', isBatch.value ? 2 : 1),
 				});
 			} else {
-				// Nested items get their conditions from the relational interfaces, whatever page they are used on
-				const payload = detectConflicts ? withRootOnlyIf(edits.value) : stripMeta(edits.value);
-
-				response = await api.patch(itemEndpoint.value, payload);
+				response = await api.patch(itemEndpoint.value, detectConflicts ? withRootOnlyIf(edits.value) : edits.value);
 
 				notify({
 					title: i18n.global.t('item_update_success', isBatch.value ? 2 : 1),
@@ -250,9 +252,21 @@ export function useItem(
 			choices,
 		});
 
+		// Their versions of the fields are no longer part of the edits, show them instead of the loaded values
+		conflicts.value.forEach((conflict, index) => {
+			const isRoot = conflict.collection === collection.value && String(conflict.key) === String(key);
+			if (!isRoot || conflict.type !== 'changed' || !conflict.field || choices[index] !== 'theirs') return;
+
+			if (item.value) item.value[conflict.field] = conflict.current;
+			if (loadedItem.value) loadedItem.value[conflict.field] = conflict.current;
+		});
+
 		edits.value = resolved.edits;
 		onlyIfOverrides.value = resolved.rootOnlyIf;
 		conflicts.value = null;
+
+		// Nothing left to save when all the conflicting changes were dropped
+		if (!hasEdits.value) return item.value;
 
 		return await save();
 	}
@@ -285,9 +299,10 @@ export function useItem(
 
 		const itemData = await getItemToCopy(fields);
 
+		// Conditions only apply to existing items
 		const newItem: { [field: string]: any } = {
 			...(itemData || {}),
-			...edits.value,
+			...stripMeta(edits.value),
 		};
 
 		// Make sure to delete the primary key if it's has auto increment enabled
@@ -374,7 +389,7 @@ export function useItem(
 		}
 
 		try {
-			const response = await api.post(getEndpoint(collection.value), stripMeta(newItem));
+			const response = await api.post(getEndpoint(collection.value), newItem);
 
 			notify({
 				title: i18n.global.t('item_create_success', 1),

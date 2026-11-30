@@ -1,6 +1,7 @@
 import { RelationQueryMultiple, useRelationMultiple } from '@/composables/use-relation-multiple';
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
+import { DETECT_CONFLICTS } from '@/utils/edit-conflicts';
 import { createTestingPinia } from '@pinia/testing';
 import { Field, Relation } from '@wbce-d9/types';
 import { sha256Digest } from '@wbce-d9/utils';
@@ -486,6 +487,8 @@ const relationTranslations = {
 } as unknown as RelationM2M;
 
 describe('edit conflict base hashes', () => {
+	const detectConflicts = { provide: { [DETECT_CONFLICTS as symbol]: true } };
+
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ createSpy: vi.fn, stubActions: false }));
 
@@ -518,6 +521,7 @@ describe('edit conflict base hashes', () => {
 	test('hashes the foreign key of the junction field of translations', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationTranslations, value: [], id: 1 },
+			global: detectConflicts,
 		});
 
 		await flushPromises();
@@ -539,6 +543,7 @@ describe('edit conflict base hashes', () => {
 	test('adds the hashes of the loaded values when updating a loaded item', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationO2M, value: [], id: 1 },
+			global: detectConflicts,
 		});
 
 		await flushPromises();
@@ -553,6 +558,7 @@ describe('edit conflict base hashes', () => {
 	test('keeps the existing hashes when editing again', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationO2M, value: [], id: 1 },
+			global: detectConflicts,
 		});
 
 		await flushPromises();
@@ -573,6 +579,7 @@ describe('edit conflict base hashes', () => {
 	test('keeps the conditions of the item drawer for fields the list did not load', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationO2M, value: [], id: 1 },
+			global: detectConflicts,
 		});
 
 		await flushPromises();
@@ -588,6 +595,7 @@ describe('edit conflict base hashes', () => {
 	test('keeps the conditions of the item drawer for the related item of a many-to-many relation', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationTranslations, value: [], id: 1 },
+			global: detectConflicts,
 		});
 
 		await flushPromises();
@@ -617,6 +625,7 @@ describe('edit conflict base hashes', () => {
 	test('does not use the loaded values of another related item', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationTranslations, value: [], id: 1 },
+			global: detectConflicts,
 		});
 
 		await flushPromises();
@@ -635,6 +644,7 @@ describe('edit conflict base hashes', () => {
 	test('adds the hashes of the loaded values when deleting an item, and drops them on undo', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationO2M, value: [], id: 1 },
+			global: detectConflicts,
 		});
 
 		await flushPromises();
@@ -644,15 +654,32 @@ describe('edit conflict base hashes', () => {
 		expect(wrapper.vm.value).toEqual({
 			create: [],
 			update: [],
-			delete: [2],
-			$__meta: {
-				deleteOnlyIf: { 2: { name: { _sha256: sha256Digest('test2') }, facility: { _sha256: sha256Digest(1) } } },
-			},
+			delete: [
+				{
+					id: 2,
+					$__meta: { onlyIf: { name: { _sha256: sha256Digest('test2') }, facility: { _sha256: sha256Digest(1) } } },
+				},
+			],
 		});
+
+		expect(wrapper.vm.displayItems[1]).toMatchObject({ id: 2, $type: 'deleted', $index: 0 });
 
 		wrapper.vm.remove(wrapper.vm.displayItems[1]);
 
-		expect(wrapper.vm.value?.$__meta?.deleteOnlyIf ?? {}).toEqual({});
+		expect(wrapper.vm.value).toBeUndefined();
+	});
+
+	test('does not add conditions without the opt-in of the page', async () => {
+		const wrapper = mount(TestComponent, {
+			props: { relation: relationO2M, value: [], id: 1 },
+		});
+
+		await flushPromises();
+
+		wrapper.vm.update({ id: 2, name: 'test2-edited', $__meta: { onlyIf: { name: { _sha256: sha256Digest('x') } } } });
+		wrapper.vm.remove({ id: 3 });
+
+		expect(wrapper.vm.value).toEqual({ create: [], update: [{ id: 2, name: 'test2-edited' }], delete: [3] });
 	});
 });
 

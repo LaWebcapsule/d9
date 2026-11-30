@@ -88,7 +88,7 @@ import { usePermissions } from '@/composables/use-permissions';
 import { useTemplateData } from '@/composables/use-template-data';
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
-import { withOnlyIf } from '@/utils/edit-conflicts';
+import { useDetectConflicts, withOnlyIf } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { validateItemConditions } from '@/utils/validate-item-conditions';
 import { useCollection } from '@wbce-d9/composables';
@@ -113,9 +113,6 @@ interface Props {
 	// that relates back to the parent item.
 	circularField?: string | null;
 	junctionFieldLocation?: string;
-	// Add the conditions for detecting conflicting changes to the edits, based on the values loaded here. Only for
-	// edits that end up in the save of a page that shows the reported conflicts.
-	detectConflicts?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -127,10 +124,13 @@ const props = withDefaults(defineProps<Props>(), {
 	relatedPrimaryKey: '+',
 	circularField: null,
 	junctionFieldLocation: 'bottom',
-	detectConflicts: false,
 });
 
 const emit = defineEmits(['update:active', 'input']);
+
+// Add the conditions for detecting conflicting changes to the edits, based on the values loaded here. Only when
+// the edits end up in the save of a page that shows the reported conflicts.
+const detectConflicts = useDetectConflicts();
 
 const { t, te } = useI18n();
 
@@ -426,7 +426,7 @@ function useActions() {
 			internalEdits.value[primaryKeyField.value.field] = props.primaryKey;
 		}
 
-		emit('input', props.detectConflicts ? withConditions(internalEdits.value) : internalEdits.value);
+		emit('input', detectConflicts ? withConditions(internalEdits.value) : internalEdits.value);
 
 		internalActive.value = false;
 		internalEdits.value = {};

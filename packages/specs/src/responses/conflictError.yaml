@@ -38,8 +38,10 @@ content:
                           type: string
                           enum:
                             - changed
-                            - deleted
-                          description: Whether the field was changed by someone else or the item doesn't exist anymore.
+                            - unavailable
+                          description: >-
+                            Whether the field was changed by someone else, or the item doesn't exist anymore or can't be
+                            read. Deleted items and items that can't be read are not told apart.
                         field:
                           type: string
                         current:

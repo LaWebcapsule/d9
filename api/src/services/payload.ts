@@ -19,7 +19,7 @@ import type {
 	MutationOptions,
 	PrimaryKey,
 } from '../types/index.js';
-import { META_KEY, detectConflicts, extractDeleteOnlyIf } from '../utils/conflicts.js';
+import { META_KEY, detectConflicts, extractDeleteConditions, withoutUnavailable } from '../utils/conflicts.js';
 import { generateHash } from '../utils/generate-hash.js';
 import { ItemsService } from './items.js';
 
@@ -471,7 +471,8 @@ export class PayloadService {
 					.where({ [relatedPrimary]: relatedPrimaryKey })
 					.first());
 
-			if (exists) {
+			// Conditions only apply to existing items: an item that is gone is reported, not created again
+			if (exists || (hasPrimaryKey && META_KEY in relatedRecord)) {
 				const fieldsToUpdate = omit(relatedRecord, relatedPrimary);
 
 				if (Object.keys(fieldsToUpdate).length > 0) {
@@ -554,7 +555,8 @@ export class PayloadService {
 					.where({ [relatedPrimaryKeyField]: relatedPrimaryKey })
 					.first());
 
-			if (exists) {
+			// Conditions only apply to existing items: an item that is gone is reported, not created again
+			if (exists || (hasPrimaryKey && META_KEY in relatedRecord)) {
 				const fieldsToUpdate = omit(relatedRecord, relatedPrimaryKeyField);
 
 				if (Object.keys(fieldsToUpdate).length > 0) {
@@ -612,8 +614,8 @@ export class PayloadService {
 		const nestedUpdateSchema = Joi.object({
 			create: Joi.array().items(Joi.object().unknown()),
 			update: Joi.array().items(Joi.object().unknown()),
-			delete: Joi.array().items(Joi.string(), Joi.number()),
-			[META_KEY]: Joi.object(),
+			// Objects are the primary key with conditions for the deletion
+			delete: Joi.array().items(Joi.string(), Joi.number(), Joi.object().unknown()),
 		});
 
 		for (const relation of relationsToProcess) {
@@ -821,30 +823,7 @@ export class PayloadService {
 				}
 
 				if (alterations.delete) {
-					const deleteOnlyIf = extractDeleteOnlyIf(alterations);
-
-					if (deleteOnlyIf) {
-						for (const key of alterations.delete) {
-							const onlyIf = deleteOnlyIf[String(key)];
-							if (!onlyIf) continue;
-
-							const conflicts = await detectConflicts({
-								knex: this.knex,
-								schema: this.schema,
-								accountability: this.accountability,
-								collection: relation.collection,
-								keys: [key],
-								onlyIf,
-								action: 'delete',
-								emitEvents: opts?.emitEvents,
-							});
-
-							if (conflicts.length > 0) {
-								if (!opts?.conflicts) throw new ConflictException(conflicts);
-								opts.conflicts.push(...conflicts);
-							}
-						}
-					}
+					const { keys: deleteKeys, conditions } = extractDeleteConditions(alterations.delete, relatedPrimaryKeyField);
 
 					const query: Query = {
 						filter: {
@@ -856,7 +835,7 @@ export class PayloadService {
 								},
 								{
 									[relatedPrimaryKeyField]: {
-										_in: alterations.delete,
+										_in: deleteKeys,
 									},
 								},
 							],
@@ -871,20 +850,42 @@ export class PayloadService {
 							emitEvents: opts?.emitEvents,
 							mutationTracker: opts?.mutationTracker,
 							conflicts: opts?.conflicts,
+							conditions,
 						});
 					} else {
-						await itemsService.updateByQuery(
-							query,
-							{ [relation.field]: null },
-							{
-								onRevisionCreate: (pk) => revisions.push(pk),
-								bypassEmitAction: (params) =>
-									opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-								emitEvents: opts?.emitEvents,
-								mutationTracker: opts?.mutationTracker,
-								conflicts: opts?.conflicts,
-							}
-						);
+						let keys = await itemsService.getKeysByQuery(query);
+
+						// Removing an item from the list is a deletion for the user, even though the item is kept
+						const conflicts = await detectConflicts({
+							knex: this.knex,
+							schema: this.schema,
+							accountability: this.accountability,
+							collection: relation.collection,
+							items: conditions,
+							action: 'delete',
+							emitEvents: opts?.emitEvents,
+						});
+
+						if (conflicts.length > 0) {
+							if (!opts?.conflicts) throw new ConflictException(conflicts);
+							opts.conflicts.push(...conflicts);
+							keys = withoutUnavailable(keys, conflicts);
+						}
+
+						if (keys.length > 0) {
+							await itemsService.updateMany(
+								keys,
+								{ [relation.field]: null },
+								{
+									onRevisionCreate: (pk) => revisions.push(pk),
+									bypassEmitAction: (params) =>
+										opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
+									emitEvents: opts?.emitEvents,
+									mutationTracker: opts?.mutationTracker,
+									conflicts: opts?.conflicts,
+								}
+							);
+						}
 					}
 				}
 			}

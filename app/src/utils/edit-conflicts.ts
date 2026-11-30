@@ -4,12 +4,30 @@ import { useRelationsStore } from '@/stores/relations';
 import { useUserStore } from '@/stores/user';
 import { sha256Digest } from '@wbce-d9/utils';
 import { cloneDeep, isPlainObject, pick } from 'lodash';
+import { InjectionKey, getCurrentInstance, inject, provide } from 'vue';
 
 /**
- * Reserved key for information about a change that is not part of the item itself: items contain `onlyIf`,
- * o2m alterations `deleteOnlyIf`
+ * Reserved key for information about a change that is not part of the item itself, currently only `onlyIf`
  */
 export const META_KEY = '$__meta';
+
+export const DETECT_CONFLICTS: InjectionKey<boolean> = Symbol('detect-conflicts');
+
+/**
+ * Let the relational interfaces and item drawers below the current component add the conditions for detecting
+ * conflicting changes to their edits. Only for pages that show the reported conflicts.
+ */
+export function provideDetectConflicts(detectConflicts: boolean) {
+	if (getCurrentInstance()) provide(DETECT_CONFLICTS, detectConflicts);
+}
+
+/**
+ * Whether the edits made here end up in a save that shows the reported conflicts. Off by default, eg. for
+ * extensions that render relational interfaces and save on their own.
+ */
+export function useDetectConflicts(): boolean {
+	return getCurrentInstance() ? inject(DETECT_CONFLICTS, false) : false;
+}
 
 /**
  * Conditions the current values have to meet for a change to be saved, by field. The API only saves when
@@ -24,7 +42,10 @@ export type EditConflict = {
 	collection: string;
 	key: string | number;
 	action: 'update' | 'delete';
-	type: 'changed' | 'deleted';
+	/**
+	 * `unavailable`: the item doesn't exist anymore or can't be read anymore, the API doesn't tell which
+	 */
+	type: 'changed' | 'unavailable';
 	field?: string;
 	current?: unknown;
 };
@@ -117,6 +138,27 @@ function getStoredValue(collection: string, field: string, value: unknown) {
 }
 
 /**
+ * An item to delete with the conditions for deleting it, or only its key when there aren't any
+ */
+export function withDeleteConditions(
+	collection: string,
+	primaryKeyField: string,
+	original: Record<string, any> | undefined,
+	key: string | number
+): string | number | Record<string, any> {
+	const onlyIf = original ? getOnlyIf(collection, original, Object.keys(original)) : {};
+
+	return Object.keys(onlyIf).length > 0 ? { [primaryKeyField]: key, [META_KEY]: { onlyIf } } : key;
+}
+
+/**
+ * The primary key of an entry of the items to delete
+ */
+export function getDeleteKey(entry: unknown, primaryKeyField: string): string | number {
+	return isPlainObject(entry) ? (entry as Record<string, any>)[primaryKeyField] : (entry as string | number);
+}
+
+/**
  * Remove all conditions, eg. when the edits are saved as a new item
  */
 export function stripMeta<T>(value: T): T {
@@ -126,24 +168,36 @@ export function stripMeta<T>(value: T): T {
 	const result: Record<string, any> = {};
 
 	for (const [key, child] of Object.entries(value as Record<string, any>)) {
-		if (key !== META_KEY) result[key] = stripMeta(child);
+		if (key === META_KEY) continue;
+
+		// Items to delete with conditions are only their primary key without them
+		result[key] =
+			key === 'delete' && Array.isArray(child)
+				? child.map((entry) => (isPlainObject(entry) && META_KEY in entry ? Object.values(stripMeta(entry))[0] : entry))
+				: stripMeta(child);
 	}
 
 	return result as T;
 }
 
 type Visitor = {
-	item?: (collection: string, item: Record<string, any>) => void;
+	/** `parent` is the item that contains a many-to-one item, and the field it is in */
+	item?: (collection: string, item: Record<string, any>, parent?: { item: Record<string, any>; field: string }) => void;
 	alterations?: (collection: string, alterations: Record<string, any>) => void;
 };
 
 /**
  * Call the visitor for every (nested) item and o2m alterations object in an edits payload
  */
-export function walkEdits(collection: string, item: Record<string, any>, visitor: Visitor) {
+export function walkEdits(
+	collection: string,
+	item: Record<string, any>,
+	visitor: Visitor,
+	parent?: { item: Record<string, any>; field: string }
+) {
 	const relationsStore = useRelationsStore();
 
-	visitor.item?.(collection, item);
+	visitor.item?.(collection, item, parent);
 
 	for (const [field, value] of Object.entries(item)) {
 		if (field.startsWith('$') || !value || typeof value !== 'object') continue;
@@ -162,7 +216,7 @@ export function walkEdits(collection: string, item: Record<string, any>, visitor
 					relation.related_collection ??
 					(relation.meta?.one_collection_field ? item[relation.meta.one_collection_field] : null);
 
-				if (relatedCollection) walkEdits(relatedCollection, value, visitor);
+				if (relatedCollection) walkEdits(relatedCollection, value, visitor, { item, field });
 			}
 		}
 	}
@@ -199,45 +253,63 @@ export function resolveEditConflicts(options: {
 			return;
 		}
 
+		if (!primaryKeyField) return;
+
+		const isConflictItem = (item: Record<string, any>) => isSameKey(item[primaryKeyField], conflict.key);
+
 		walkEdits(collection, edits, {
 			alterations(childCollection, alterations) {
 				if (childCollection !== conflict.collection) return;
 
 				if (conflict.action === 'delete') {
-					if (!(alterations.delete ?? []).some((key: unknown) => isSameKey(key, conflict.key))) return;
+					const entries: unknown[] = alterations.delete ?? [];
+					const index = entries.findIndex((entry) => isSameKey(getDeleteKey(entry, primaryKeyField), conflict.key));
 
-					if (choice === 'theirs') {
-						alterations.delete = alterations.delete.filter((key: unknown) => !isSameKey(key, conflict.key));
+					if (index === -1) return;
+
+					// An item that is gone can't be deleted anymore, keeping it is up to the user
+					if (choice === 'theirs' || conflict.type === 'unavailable') {
+						entries.splice(index, 1);
+					} else {
+						// Deleting anyway doesn't need a check anymore
+						entries[index] = conflict.key;
 					}
-
-					// Deleting anyway doesn't need a check anymore
-					delete alterations[META_KEY]?.deleteOnlyIf?.[String(conflict.key)];
 
 					return;
 				}
 
-				if (conflict.type !== 'deleted' || !primaryKeyField) return;
+				if (conflict.type !== 'unavailable') return;
 
-				const index = (alterations.update ?? []).findIndex((item: Record<string, any>) =>
-					isSameKey(item[primaryKeyField], conflict.key)
-				);
+				const index = (alterations.update ?? []).findIndex(isConflictItem);
 
 				if (index === -1) return;
 
 				const [removed] = alterations.update.splice(index, 1);
 
-				// Restore the deleted item with the local changes
+				// Restore the item with the local changes
 				if (choice === 'mine') {
 					const { [primaryKeyField]: _key, [META_KEY]: _meta, ...values } = removed;
 					alterations.create = [...(alterations.create ?? []), values];
 				}
 			},
-			item(itemCollection, item) {
-				if (conflict.action !== 'update' || conflict.type !== 'changed' || !conflict.field) return;
-				if (itemCollection !== conflict.collection || !primaryKeyField) return;
-				if (!isSameKey(item[primaryKeyField], conflict.key) || !item[META_KEY]?.onlyIf) return;
+			item(itemCollection, item, parent) {
+				if (conflict.action !== 'update' || itemCollection !== conflict.collection) return;
+				if (!isConflictItem(item) || !item[META_KEY]?.onlyIf) return;
 
-				applyFieldChoice(item, item[META_KEY].onlyIf, conflict.field, choice, conflict.current);
+				if (conflict.type === 'changed' && conflict.field) {
+					applyFieldChoice(item, item[META_KEY].onlyIf, conflict.field, choice, conflict.current);
+					return;
+				}
+
+				// Many-to-one item that is gone: restore it with the local changes, or leave the relation as it is
+				if (conflict.type === 'unavailable' && parent) {
+					if (choice === 'mine') {
+						delete item[primaryKeyField];
+						delete item[META_KEY];
+					} else {
+						delete parent.item[parent.field];
+					}
+				}
 			},
 		});
 	});
@@ -252,9 +324,13 @@ function applyFieldChoice(
 	choice: ConflictChoice,
 	current: unknown
 ) {
-	// Their version is shown in the form; saving it again doesn't change anything
-	if (choice === 'theirs') item[field] = current;
+	// Their version is already saved, saving it again would only add an activity and a revision
+	if (choice === 'theirs') {
+		delete item[field];
+		delete onlyIf[field];
+		return;
+	}
 
-	// Either way, the save is now based on the current value
+	// The save is now based on the current value
 	onlyIf[field] = { _sha256: sha256Digest(current) };
 }

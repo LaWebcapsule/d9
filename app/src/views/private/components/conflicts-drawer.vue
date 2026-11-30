@@ -28,26 +28,30 @@
 					<span v-if="group.changedBy" class="changed-by">{{ group.changedBy }}</span>
 				</div>
 
-				<v-notice v-if="group.kind === 'item-deleted'" type="danger">
-					{{ t('edit_conflicts.item_deleted') }}
+				<v-notice v-if="group.kind === 'item-unavailable'" type="danger">
+					{{ t(group.deleted ? 'edit_conflicts.item_deleted' : 'edit_conflicts.item_unavailable') }}
 				</v-notice>
 
-				<template v-else-if="group.kind === 'deleted' || group.kind === 'delete'">
-					<p>{{ t(group.kind === 'deleted' ? 'edit_conflicts.nested_deleted' : 'edit_conflicts.delete_changed') }}</p>
+				<p v-else-if="group.kind === 'delete-unavailable'">
+					{{ t(group.deleted ? 'edit_conflicts.delete_deleted' : 'edit_conflicts.delete_unavailable') }}
+				</p>
+
+				<template v-else-if="group.kind === 'unavailable' || group.kind === 'delete'">
+					<p>{{ getGroupDescription(group) }}</p>
 
 					<div class="choices">
 						<v-radio
 							block
 							value="mine"
 							:model-value="choices[group.indexes[0]!]"
-							:label="t(group.kind === 'deleted' ? 'edit_conflicts.restore_mine' : 'edit_conflicts.delete_anyway')"
+							:label="t(group.kind === 'unavailable' ? 'edit_conflicts.restore_mine' : 'edit_conflicts.delete_anyway')"
 							@update:model-value="setGroupChoice(group, 'mine')"
 						/>
 						<v-radio
 							block
 							value="theirs"
 							:model-value="choices[group.indexes[0]!]"
-							:label="t(group.kind === 'deleted' ? 'edit_conflicts.discard_mine' : 'edit_conflicts.keep_item')"
+							:label="t(group.kind === 'unavailable' ? 'edit_conflicts.discard_mine' : 'edit_conflicts.keep_item')"
 							@update:model-value="setGroupChoice(group, 'theirs')"
 						/>
 					</div>
@@ -125,7 +129,7 @@ const { t } = useI18n();
 const collectionsStore = useCollectionsStore();
 const fieldsStore = useFieldsStore();
 
-type LastChange = { user?: string; timestamp?: string };
+type LastChange = { user?: string; timestamp?: string; deleted?: boolean };
 
 const choices = ref<ConflictChoice[]>([]);
 const lastChanges = ref<Record<string, LastChange>>({});
@@ -143,9 +147,15 @@ watch(
 
 type Group = {
 	id: string;
-	kind: 'changed' | 'deleted' | 'delete' | 'item-deleted';
+	/**
+	 * `unavailable`: a nested item that was edited is gone, `delete`: an item that was deleted was changed,
+	 * `delete-unavailable`: an item that was deleted is gone already
+	 */
+	kind: 'changed' | 'unavailable' | 'delete' | 'delete-unavailable' | 'item-unavailable';
 	title: string;
 	changedBy: string | null;
+	/** Whether the item is known to have been deleted, otherwise it may only be hidden from the user */
+	deleted: boolean;
 	indexes: number[];
 };
 
@@ -158,8 +168,9 @@ const groups = computed<Group[]>(() => {
 
 		if (!groups[id]) {
 			let kind: Group['kind'] = 'changed';
-			if (conflict.action === 'delete') kind = 'delete';
-			else if (conflict.type === 'deleted') kind = isRoot ? 'item-deleted' : 'deleted';
+
+			if (conflict.action === 'delete') kind = conflict.type === 'unavailable' ? 'delete-unavailable' : 'delete';
+			else if (conflict.type === 'unavailable') kind = isRoot ? 'item-unavailable' : 'unavailable';
 
 			const collectionName = collectionsStore.getCollection(conflict.collection)?.name ?? conflict.collection;
 
@@ -168,6 +179,7 @@ const groups = computed<Group[]>(() => {
 				kind,
 				title: isRoot ? collectionName : `${collectionName} #${conflict.key}`,
 				changedBy: getChangedBy(conflict),
+				deleted: !!lastChanges.value[getItemId(conflict)]?.deleted,
 				indexes: [],
 			};
 		}
@@ -178,10 +190,15 @@ const groups = computed<Group[]>(() => {
 	return Object.values(groups);
 });
 
-const resolvable = computed(() => groups.value.every((group) => group.kind !== 'item-deleted'));
+const resolvable = computed(() => groups.value.every((group) => group.kind !== 'item-unavailable'));
 
 function isRootItem(conflict: EditConflict) {
 	return conflict.collection === props.collection && String(conflict.key) === String(props.primaryKey);
+}
+
+function getGroupDescription(group: Group) {
+	if (group.kind === 'delete') return t('edit_conflicts.delete_changed');
+	return t(group.deleted ? 'edit_conflicts.nested_deleted' : 'edit_conflicts.nested_unavailable');
 }
 
 function setGroupChoice(group: Group, choice: ConflictChoice) {
@@ -218,7 +235,7 @@ function getChangedBy(conflict: EditConflict) {
 
 	const user = lastChange.user ? users.value[lastChange.user] : undefined;
 
-	return t('edit_conflicts.changed_by', {
+	return t(lastChange.deleted ? 'edit_conflicts.deleted_by' : 'edit_conflicts.changed_by', {
 		user: user ? userName(user) : t('unknown_user'),
 		time: localizedFormatDistance(new Date(lastChange.timestamp), new Date(), { addSuffix: true }),
 	});
@@ -234,7 +251,10 @@ function getItemId(conflict: EditConflict) {
 async function loadLastChanges(conflicts: EditConflict[]) {
 	const loaded = await Promise.all(
 		uniqBy(conflicts, getItemId).map(async (conflict) => {
-			const lastChange = conflict.type === 'deleted' ? {} : await getLastChangeFromItem(conflict);
+			// The API doesn't tell whether an item is gone or only hidden from the user, the activity might
+			if (conflict.type === 'unavailable') return [getItemId(conflict), await getDeletion(conflict)] as const;
+
+			const lastChange = await getLastChangeFromItem(conflict);
 
 			if (!lastChange.user || !lastChange.timestamp) {
 				Object.assign(lastChange, { ...(await getLastChangeFromActivity(conflict)), ...lastChange });
@@ -272,6 +292,34 @@ async function getLastChangeFromItem(conflict: EditConflict): Promise<LastChange
 		return {
 			...(userField && item?.[userField] ? { user: String(item[userField]) } : {}),
 			...(dateField && item?.[dateField] ? { timestamp: item[dateField] } : {}),
+		};
+	} catch {
+		return {};
+	}
+}
+
+async function getDeletion(conflict: EditConflict): Promise<LastChange> {
+	try {
+		const response = await api.get('/activity', {
+			params: {
+				filter: {
+					collection: { _eq: conflict.collection },
+					item: { _eq: String(conflict.key) },
+					action: { _eq: 'delete' },
+				},
+				sort: ['-id'],
+				fields: ['user', 'timestamp'],
+				limit: 1,
+			},
+		});
+
+		const activity = response.data.data[0];
+		if (!activity) return {};
+
+		return {
+			deleted: true,
+			...(activity.user ? { user: String(activity.user) } : {}),
+			...(activity.timestamp ? { timestamp: activity.timestamp } : {}),
 		};
 	} catch {
 		return {};

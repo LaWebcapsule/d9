@@ -2,7 +2,7 @@ import api from '@/api';
 import { RelationM2A } from '@/composables/use-relation-m2a';
 import { RelationM2M } from '@/composables/use-relation-m2m';
 import { RelationO2M } from '@/composables/use-relation-o2m';
-import { META_KEY, OnlyIf, getOnlyIf, withOnlyIf } from '@/utils/edit-conflicts';
+import { META_KEY, getDeleteKey, useDetectConflicts, withDeleteConditions, withOnlyIf } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { Filter, Item } from '@wbce-d9/types';
 import { getEndpoint, toArray } from '@wbce-d9/utils';
@@ -28,9 +28,8 @@ export type DisplayItem = {
 export type ChangesItem = {
 	create: Record<string, any>[];
 	update: Record<string, any>[];
-	delete: (string | number)[];
-	/** Conditions for deleting items, so deleting items that were changed in the meantime is detected */
-	$__meta?: { deleteOnlyIf?: Record<string, OnlyIf> };
+	/** Primary keys, or objects of the primary key and the conditions for deleting the item */
+	delete: (string | number | Record<string, any>)[];
 };
 
 export function useRelationMultiple(
@@ -39,6 +38,7 @@ export function useRelationMultiple(
 	relation: Ref<RelationM2A | RelationM2M | RelationO2M | undefined>,
 	itemId: Ref<string | number>
 ) {
+	const detectConflicts = useDetectConflicts();
 	const loading = ref(false);
 	const fetchedItems = ref<Record<string, any>[]>([]);
 	const existingItemCount = ref(0);
@@ -120,7 +120,9 @@ export function useRelationMultiple(
 				(edit) => typeof edit === 'object' && edit[targetPKField] === item[targetPKField]
 			);
 
-			const deleteIndex = _value.value.delete.findIndex((id) => id === item[targetPKField]);
+			const deleteIndex = _value.value.delete.findIndex(
+				(entry) => getDeleteKey(entry, targetPKField) === item[targetPKField]
+			);
 
 			let updatedItem: Record<string, any> = cloneDeep(item);
 
@@ -246,20 +248,17 @@ export function useRelationMultiple(
 
 			for (const item of items) {
 				if (item.$type === undefined || item.$index === undefined) {
-					target.value.delete.push(item[pkField]);
-					addDeleteOnlyIf(target.value, item[pkField]);
+					target.value.delete.push(withDeleteConditionsOf(item[pkField]));
 				} else if (item.$type === 'created') {
 					target.value.create.splice(item.$index, 1);
 				} else if (item.$type === 'updated') {
 					if (isItemSelected(item)) {
 						target.value.update.splice(item.$index, 1);
 					} else {
-						target.value.delete.push(item[pkField]);
-						addDeleteOnlyIf(target.value, item[pkField]);
+						target.value.delete.push(withDeleteConditionsOf(item[pkField]));
 					}
 				} else if (item.$type === 'deleted') {
-					const [key] = target.value.delete.splice(item.$index, 1);
-					if (key !== undefined) delete target.value[META_KEY]?.deleteOnlyIf?.[String(key)];
+					target.value.delete.splice(item.$index, 1);
 				}
 			}
 
@@ -308,17 +307,13 @@ export function useRelationMultiple(
 		}
 
 		/**
-		 * Remember the digests of the loaded values of the deleted item, see `withConditions`
+		 * The item to delete with the digests of its loaded values, see `withConditions`
 		 */
-		function addDeleteOnlyIf(changes: Item, key: string | number) {
+		function withDeleteConditionsOf(key: string | number) {
 			const info = relation.value;
-			const original = info ? getFetchedItem(key) : undefined;
-			if (!info || !original) return;
+			if (!detectConflicts || !info) return key;
 
-			const onlyIf = getOnlyIf(getTargetCollection(info), original, Object.keys(original));
-			if (Object.keys(onlyIf).length === 0) return;
-
-			changes[META_KEY] = { deleteOnlyIf: { ...(changes[META_KEY]?.deleteOnlyIf ?? {}), [String(key)]: onlyIf } };
+			return withDeleteConditions(getTargetCollection(info), getTargetPKField(info), getFetchedItem(key), key);
 		}
 
 		/**
@@ -329,7 +324,7 @@ export function useRelationMultiple(
 		function withConditions(item: DisplayItem) {
 			const entry = cleanItem(item);
 			const info = relation.value;
-			if (!info) return entry;
+			if (!detectConflicts || !info) return entry;
 
 			const original = getFetchedItem(entry[getTargetPKField(info)]) ?? {};
 			const result = withOnlyIf(getTargetCollection(info), original, { ...entry, [META_KEY]: item[META_KEY] });
