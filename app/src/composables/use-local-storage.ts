@@ -8,7 +8,14 @@ export function useLocalStorage(key: string, defaultValue: LocalStorageObjectTyp
 	const data = ref<LocalStorageObjectType>(null);
 
 	function getValue(): LocalStorageObjectType {
-		const rawExistingValue = localStorage.getItem(internalKey);
+		let rawExistingValue: string | null;
+
+		try {
+			rawExistingValue = localStorage.getItem(internalKey);
+		} catch {
+			// Storage unavailable (private mode, blocked site data)
+			return defaultValue;
+		}
 
 		if (!rawExistingValue) return defaultValue;
 
@@ -35,7 +42,11 @@ export function useLocalStorage(key: string, defaultValue: LocalStorageObjectTyp
 
 	watch(data, () => {
 		if (data.value == null) {
-			localStorage.removeItem(internalKey);
+			try {
+				localStorage.removeItem(internalKey);
+			} catch {
+				// Storage unavailable: nothing to remove
+			}
 		} else {
 			setValue(data.value);
 		}

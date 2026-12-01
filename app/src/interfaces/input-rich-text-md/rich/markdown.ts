@@ -28,21 +28,18 @@ function render(markdown: string): string {
 	return marked(markdown, { mangle: false }).replace(/\s+/g, ' ').trim();
 }
 
-type Token = { type: string; codeBlockStyle?: string; tokens?: Token[]; items?: Token[]; [key: string]: unknown };
+function childTokens(token: marked.Token): marked.Token[] {
+	if (token.type === 'list') return token.items;
+	if (token.type === 'table') return [...token.header, ...token.rows.flat()].flatMap((cell) => cell.tokens);
+	return 'tokens' in token ? token.tokens ?? [] : [];
+}
 
-function hasUnsupportedToken(tokens: Token[]): boolean {
+function hasUnsupportedToken(tokens: marked.Token[]): boolean {
 	return tokens.some((token) => {
 		if (token.type === 'html') return true;
 		if (token.type === 'code' && token.codeBlockStyle === 'indented') return true;
 
-		const children: Token[] = [...(token.tokens ?? []), ...(token.items ?? [])];
-
-		if (token.type === 'table') {
-			const table = token as unknown as { header: { tokens: Token[] }[]; rows: { tokens: Token[] }[][] };
-			for (const cell of [...table.header, ...table.rows.flat()]) children.push(...cell.tokens);
-		}
-
-		return hasUnsupportedToken(children);
+		return hasUnsupportedToken(childTokens(token));
 	});
 }
 
@@ -54,7 +51,7 @@ export function isRepresentable(markdown: string): boolean {
 		const tokens = marked.lexer(markdown);
 
 		if (Object.keys(tokens.links).length > 0) return false;
-		if (hasUnsupportedToken(tokens as unknown as Token[])) return false;
+		if (hasUnsupportedToken(tokens)) return false;
 
 		return render(richToMarkdown(markdownToRich(markdown))) === render(markdown);
 	} catch {

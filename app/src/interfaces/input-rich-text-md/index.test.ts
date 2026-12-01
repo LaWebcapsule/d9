@@ -3,9 +3,9 @@ import iface from './index';
 import mail from '../../operations/mail/index';
 import notification from '../../operations/notification/index';
 
-test('editorMode option with three choices, default rich-and-markdown', () => {
+test('editorMode option with three choices, default markdown-only', () => {
 	const opt = (iface.options as any).standard.find((o: any) => o.field === 'editorMode');
-	expect(opt.schema.default_value).toBe('rich-and-markdown');
+	expect(opt.schema.default_value).toBe('markdown-only');
 
 	expect(opt.meta.options.choices.map((c: any) => c.value)).toEqual([
 		'rich-and-markdown',

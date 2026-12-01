@@ -1,30 +1,24 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-	canSwitchTo,
-	MODE_STORAGE_KEY,
-	readStoredMode,
-	resolveInitialMode,
-	showModeSwitch,
-	writeStoredMode,
-} from './editor-mode';
+import { canSwitchTo, MODE_STORAGE_KEY, resolveInitialMode, showModeSwitch, useStoredMode } from './editor-mode';
+import { nextTick } from 'vue';
 
 describe('resolveInitialMode', () => {
 	test.each([
 		// option, stored, representable, expected mode, fellBack
-		['rich-and-markdown', null, true, 'rich', false],
+		['rich-and-markdown', undefined, true, 'rich', false],
 		['rich-and-markdown', 'markdown', true, 'markdown', false],
 		['rich-and-markdown', 'rich', false, 'markdown', true],
-		['rich-and-markdown', null, false, 'markdown', true],
+		['rich-and-markdown', undefined, false, 'markdown', true],
 		['rich-only', 'markdown', true, 'rich', false],
-		['rich-only', null, false, 'markdown', true],
+		['rich-only', undefined, false, 'markdown', true],
 		['markdown-only', 'rich', true, 'markdown', false],
-		['markdown-only', null, false, 'markdown', false],
+		['markdown-only', undefined, false, 'markdown', false],
 	] as const)('%s / stored=%s / representable=%s → %s', (option, stored, representable, mode, fellBack) => {
 		expect(resolveInitialMode({ option, stored, isRepresentable: () => representable })).toEqual({ mode, fellBack });
 	});
 
 	test.each([
-		['markdown-only', null],
+		['markdown-only', undefined],
 		['markdown-only', 'rich'],
 		['rich-and-markdown', 'markdown'],
 	] as const)('%s / stored=%s does not check representability', (option, stored) => {
@@ -59,33 +53,26 @@ test('showModeSwitch', () => {
 	expect(showModeSwitch('markdown-only')).toBe(false);
 });
 
-describe('stored mode', () => {
+describe('useStoredMode', () => {
+	const storageKey = `directus-${MODE_STORAGE_KEY}`;
+
 	afterEach(() => {
-		vi.restoreAllMocks();
 		localStorage.clear();
 	});
 
-	test('round-trips', () => {
-		writeStoredMode('markdown');
-		expect(localStorage.getItem(MODE_STORAGE_KEY)).toBe('markdown');
-		expect(readStoredMode()).toBe('markdown');
+	test('round-trips', async () => {
+		useStoredMode().value = 'markdown';
+		await nextTick();
+		expect(localStorage.getItem(storageKey)).toBe('"markdown"');
+		expect(useStoredMode().value).toBe('markdown');
 	});
 
-	test('invalid value reads as null', () => {
-		localStorage.setItem(MODE_STORAGE_KEY, 'bogus');
-		expect(readStoredMode()).toBeNull();
+	test('nothing stored reads as undefined', () => {
+		expect(useStoredMode().value).toBeUndefined();
 	});
 
-	test('storage throwing is swallowed', () => {
-		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-			throw new Error('blocked');
-		});
-
-		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-			throw new Error('blocked');
-		});
-
-		expect(readStoredMode()).toBeNull();
-		expect(() => writeStoredMode('rich')).not.toThrow();
+	test('invalid value reads as undefined', () => {
+		localStorage.setItem(storageKey, '"bogus"');
+		expect(useStoredMode().value).toBeUndefined();
 	});
 });

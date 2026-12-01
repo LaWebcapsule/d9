@@ -105,7 +105,7 @@ export default defineInterface({
 				name: '$t:interfaces.input-rich-text-md.editor_mode',
 				type: 'string',
 				schema: {
-					default_value: 'rich-and-markdown',
+					default_value: 'markdown-only',
 				},
 				meta: {
 					width: 'half',

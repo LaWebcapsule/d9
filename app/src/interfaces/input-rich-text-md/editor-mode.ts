@@ -1,23 +1,25 @@
+import { computed, type WritableComputedRef } from 'vue';
+import { useLocalStorage } from '@/composables/use-local-storage';
+
 export type EditorModeOption = 'rich-and-markdown' | 'rich-only' | 'markdown-only';
 export type EditorMode = 'rich' | 'markdown';
 
-export const MODE_STORAGE_KEY = 'd9.markdown-editor-mode';
+/** Key passed to `useLocalStorage`, which prefixes it with `directus-`. */
+export const MODE_STORAGE_KEY = 'markdown-editor-mode';
 
-export function readStoredMode(): EditorMode | null {
-	try {
-		const value = localStorage.getItem(MODE_STORAGE_KEY);
-		return value === 'rich' || value === 'markdown' ? value : null;
-	} catch {
-		return null;
-	}
-}
+/**
+ * The mode the user last switched to, remembered across fields and sessions. Anything else stored
+ * under the key reads as no preference.
+ */
+export function useStoredMode(): WritableComputedRef<EditorMode | undefined> {
+	const { data } = useLocalStorage(MODE_STORAGE_KEY);
 
-export function writeStoredMode(mode: EditorMode): void {
-	try {
-		localStorage.setItem(MODE_STORAGE_KEY, mode);
-	} catch {
-		// Storage unavailable (private mode, blocked site data): the mode simply isn't remembered.
-	}
+	return computed({
+		get: () => (data.value === 'rich' || data.value === 'markdown' ? data.value : undefined),
+		set: (mode) => {
+			data.value = mode ?? null;
+		},
+	});
 }
 
 /**
@@ -26,7 +28,7 @@ export function writeStoredMode(mode: EditorMode): void {
  */
 export function resolveInitialMode(args: {
 	option: EditorModeOption;
-	stored: EditorMode | null;
+	stored?: EditorMode;
 	isRepresentable: () => boolean;
 }): { mode: EditorMode; fellBack: boolean } {
 	const { option, stored, isRepresentable } = args;

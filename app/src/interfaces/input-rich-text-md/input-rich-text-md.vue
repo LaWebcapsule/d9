@@ -299,10 +299,9 @@ import {
 	EditorMode,
 	EditorModeOption,
 	canSwitchTo,
-	readStoredMode,
 	resolveInitialMode,
 	showModeSwitch,
-	writeStoredMode,
+	useStoredMode,
 } from './editor-mode';
 import { isRepresentable } from './rich/markdown';
 import RichTextEditor from './rich/rich-text-editor.vue';
@@ -377,7 +376,7 @@ export default defineComponent({
 		},
 		editorMode: {
 			type: String as PropType<EditorModeOption>,
-			default: 'rich-and-markdown',
+			default: 'markdown-only',
 		},
 	},
 	emits: ['input'],
@@ -395,9 +394,11 @@ export default defineComponent({
 
 		const richEditor = ref<InstanceType<typeof RichTextEditor>>();
 
+		const storedMode = useStoredMode();
+
 		const initialMode = resolveInitialMode({
 			option: props.editorMode,
-			stored: readStoredMode(),
+			stored: storedMode.value,
 			isRepresentable: () => isRepresentable(props.value ?? ''),
 		});
 
@@ -413,7 +414,7 @@ export default defineComponent({
 		const linkExisting = ref(false);
 
 		// Markdown the Rich text editor emitted last, known to be representable
-		let lastRichEmit: string | null = null;
+		let lastRichEmit: string | undefined;
 
 		// Sync, so an unrepresentable external value (revision restore, discarded edits) switches to Markdown
 		// before the Rich text editor ever receives it and holds a lossy document.
@@ -653,7 +654,7 @@ export default defineComponent({
 			}
 
 			mode.value = target;
-			writeStoredMode(target);
+			storedMode.value = target;
 
 			if (target === 'rich') {
 				richTextUnavailable.value = false;

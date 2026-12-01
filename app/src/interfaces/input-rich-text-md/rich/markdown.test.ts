@@ -112,3 +112,28 @@ test.each([
 		new RegExp(`^<h${level}[^>]*>${text}</h${level}>$`)
 	);
 });
+
+describe('text typed after a line break that markdown would read as a table delimiter row stays text', () => {
+	test.each([
+		['a | b', '--- | ---'],
+		['a | b', '|---|---|'],
+		['a | b', ':--- | ---:'],
+		['| a |', '|:-:|'],
+		['| a', ':--'],
+	])('%s / %s', (header, delimiter) => {
+		const doc = {
+			type: 'doc',
+			content: [
+				{
+					type: 'paragraph',
+					content: [{ type: 'text', text: header }, { type: 'hardBreak' }, { type: 'text', text: delimiter }],
+				},
+			],
+		};
+
+		const html = marked(richToMarkdown(doc));
+
+		expect(html).not.toContain('<table');
+		expect(html).toContain(delimiter);
+	});
+});

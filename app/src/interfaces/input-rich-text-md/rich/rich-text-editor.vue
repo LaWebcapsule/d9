@@ -50,7 +50,8 @@ watch(
 		const instance = editor.value;
 		if (!instance) return;
 		const next = newValue ?? '';
-		if (next.trimEnd() === serialize(instance)) return;
+		// lastValue is the editor's current serialization: kept in sync on create, update and setContent
+		if (next.trimEnd() === lastValue) return;
 		instance.commands.setContent(next, { emitUpdate: false, contentType: 'markdown' });
 		lastValue = serialize(instance);
 	}
@@ -166,8 +167,8 @@ function insertImage(src: string, alt: string): void {
 	editor.value?.chain().focus().setImage({ src, alt }).run();
 }
 
-function getSelectedLink(): string | null {
-	return editor.value?.getAttributes('link').href ?? null;
+function getSelectedLink(): string | undefined {
+	return editor.value?.getAttributes('link').href;
 }
 
 function focus(): void {

@@ -1,7 +1,13 @@
 import { mount, flushPromises } from '@vue/test-utils';
 import { EditorContent, type Editor } from '@tiptap/vue-3';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import RichTextEditor from './rich-text-editor.vue';
+import { serializeMarkdown } from './extensions';
+
+vi.mock('./extensions', async (importOriginal) => {
+	const original = await importOriginal<typeof import('./extensions')>();
+	return { ...original, serializeMarkdown: vi.fn(original.serializeMarkdown) };
+});
 
 const mountEditor = (props: Record<string, any> = {}) =>
 	mount(RichTextEditor, {
@@ -30,6 +36,20 @@ test('a user edit emits markdown', async () => {
 	(w.vm as any).run('heading', { level: 2 });
 	await flushPromises();
 	expect(w.emitted('input')!.at(-1)![0]).toBe('## hello');
+});
+
+test('the emitted value coming back as the value prop is not serialized again', async () => {
+	const w = mountEditor({ value: 'hello' });
+	(w.vm as any).focus();
+	(w.vm as any).run('heading', { level: 2 });
+	await flushPromises();
+	const emitted = w.emitted('input')!.at(-1)![0];
+
+	vi.mocked(serializeMarkdown).mockClear();
+	await w.setProps({ value: emitted });
+	await flushPromises();
+
+	expect(serializeMarkdown).not.toHaveBeenCalled();
 });
 
 test('deleting everything emits empty string', async () => {

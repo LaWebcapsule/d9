@@ -16,6 +16,9 @@ vi.mock('./rich/markdown', async (importOriginal) => {
 	return { ...original, isRepresentable: vi.fn(original.isRepresentable) };
 });
 
+const STORAGE_KEY = `directus-${MODE_STORAGE_KEY}`;
+const storeMode = (mode: string) => localStorage.setItem(STORAGE_KEY, JSON.stringify(mode));
+
 const i18n = createI18n({ legacy: false, locale: 'en-US', messages: { 'en-US': enUS } as any });
 
 const passthrough = (tag: string, className?: string) =>
@@ -64,7 +67,11 @@ const global = (extraStubs: Record<string, any> = {}): GlobalMountOptions => ({
 });
 
 const mountInterface = (props: Record<string, any> = {}, extraStubs: Record<string, any> = {}) =>
-	mount(InputRichTextMd, { props: { value: '', ...props }, global: global(extraStubs), attachTo: document.body });
+	mount(InputRichTextMd, {
+		props: { value: '', editorMode: 'rich-and-markdown', ...props },
+		global: global(extraStubs),
+		attachTo: document.body,
+	});
 
 const findButton = (wrapper: ReturnType<typeof mountInterface>, text: string) =>
 	wrapper.findAll('button').find((button) => button.text() === text);
@@ -75,7 +82,7 @@ const findIconButton = (wrapper: ReturnType<typeof mountInterface>, icon: string
 const codemirrorContainer = (wrapper: ReturnType<typeof mountInterface>) =>
 	wrapper.find('.CodeMirror').element.parentElement as HTMLElement;
 
-const richEditorStub = ({ link = null }: { link?: string | null } = {}) => {
+const richEditorStub = ({ link }: { link?: string } = {}) => {
 	const run = vi.fn();
 	const insertImage = vi.fn();
 
@@ -85,7 +92,7 @@ const richEditorStub = ({ link = null }: { link?: string | null } = {}) => {
 			expose({
 				run,
 				insertImage,
-				isActive: (type: string) => type === 'link' && link !== null,
+				isActive: (type: string) => type === 'link' && link !== undefined,
 				getSelectedLink: () => link,
 				focus: () => undefined,
 			});
@@ -103,7 +110,16 @@ beforeEach(() => {
 	document.body.innerHTML = '';
 });
 
-test('defaults to Rich text and shows switch', async () => {
+test('field without an editorMode option opens Markdown, without a switch', async () => {
+	const wrapper = mountInterface({ value: '**a**', editorMode: undefined });
+	await flushPromises();
+
+	expect(wrapper.findComponent(RichTextEditor).exists()).toBe(false);
+	expect(findButton(wrapper, 'Rich text')).toBeUndefined();
+	expect(isRepresentable).not.toHaveBeenCalled();
+});
+
+test('rich-and-markdown field defaults to Rich text and shows switch', async () => {
 	const wrapper = mountInterface({ value: '**a**' });
 	await flushPromises();
 
@@ -115,7 +131,7 @@ test('defaults to Rich text and shows switch', async () => {
 });
 
 test('remembered markdown preference opens Markdown', async () => {
-	localStorage.setItem(MODE_STORAGE_KEY, 'markdown');
+	storeMode('markdown');
 
 	const wrapper = mountInterface({ value: '**a**' });
 	await flushPromises();
@@ -135,7 +151,7 @@ test('unrepresentable content falls back with notice', async () => {
 });
 
 test('switching to Rich text with unrepresentable content is refused', async () => {
-	localStorage.setItem(MODE_STORAGE_KEY, 'markdown');
+	storeMode('markdown');
 
 	const wrapper = mountInterface({ value: '<div>x</div>' });
 	await flushPromises();
@@ -147,7 +163,7 @@ test('switching to Rich text with unrepresentable content is refused', async () 
 	expect(wrapper.findComponent(RichTextEditor).exists()).toBe(false);
 	expect(codemirrorContainer(wrapper).style.display).not.toBe('none');
 	expect(wrapper.find('.v-notice').text()).toContain("can't show");
-	expect(localStorage.getItem(MODE_STORAGE_KEY)).toBe('markdown');
+	expect(localStorage.getItem(STORAGE_KEY)).toBe('"markdown"');
 	expect(wrapper.emitted('input')).toBeUndefined();
 });
 
@@ -161,19 +177,19 @@ test('successful switch stores preference and does not emit', async () => {
 
 	expect(wrapper.findComponent(RichTextEditor).exists()).toBe(false);
 	expect(codemirrorContainer(wrapper).style.display).not.toBe('none');
-	expect(localStorage.getItem(MODE_STORAGE_KEY)).toBe('markdown');
+	expect(localStorage.getItem(STORAGE_KEY)).toBe('"markdown"');
 	expect(wrapper.emitted('input')).toBeUndefined();
 
 	await findButton(wrapper, 'Rich text')!.trigger('click');
 	await flushPromises();
 
 	expect(wrapper.findComponent(RichTextEditor).exists()).toBe(true);
-	expect(localStorage.getItem(MODE_STORAGE_KEY)).toBe('rich');
+	expect(localStorage.getItem(STORAGE_KEY)).toBe('"rich"');
 	expect(wrapper.emitted('input')).toBeUndefined();
 });
 
 test('markdown preview is hidden after switching to Rich text', async () => {
-	localStorage.setItem(MODE_STORAGE_KEY, 'markdown');
+	storeMode('markdown');
 
 	const wrapper = mountInterface({ value: '**a**' });
 	(wrapper.vm as any).view = ['preview'];
@@ -202,7 +218,7 @@ test('external unrepresentable value in Rich text switches to Markdown without e
 	expect(wrapper.findComponent(RichTextEditor).exists()).toBe(false);
 	expect(codemirrorContainer(wrapper).style.display).not.toBe('none');
 	expect(wrapper.find('.v-notice').text()).toContain("can't show");
-	expect(localStorage.getItem(MODE_STORAGE_KEY)).toBeNull();
+	expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
 	expect(wrapper.emitted('input')).toBeUndefined();
 });
 
@@ -322,7 +338,7 @@ test.each([
 	['markdown-only field', { editorMode: 'markdown-only' }, null],
 	['remembered markdown preference', {}, 'markdown'],
 ])('%s mounts without checking representability', async (_name, props, stored) => {
-	if (stored) localStorage.setItem(MODE_STORAGE_KEY, stored);
+	if (stored) storeMode(stored);
 
 	mountInterface({ value: '**a**', ...props });
 	await flushPromises();

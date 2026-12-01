@@ -2,7 +2,7 @@ import type { Editor, Extensions, JSONContent } from '@tiptap/core';
 import Heading from '@tiptap/extension-heading';
 import Image from '@tiptap/extension-image';
 import Paragraph from '@tiptap/extension-paragraph';
-import { TableKit } from '@tiptap/extension-table';
+import { TableCell, TableHeader, TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
@@ -14,13 +14,16 @@ export type RichExtensionsOptions = {
 
 /**
  * Line starts that markdown would read as block syntax (ATX heading, list item, setext underline,
- * thematic break). Inline syntax characters, `<` and `>` are already escaped by @tiptap/markdown.
+ * thematic break, table delimiter row). Inline syntax characters, `<` and `>` are already escaped by
+ * @tiptap/markdown.
  */
 const BLOCK_SYNTAX_AT_LINE_START: RegExp[] = [
 	/^( {0,3})(#)(?=#{0,5}(?:[ \t]|$))/gm,
 	/^( {0,3})([-+])(?=[ \t]|$)/gm,
 	/^( {0,3}\d{1,9})([.)])(?=[ \t]|$)/gm,
 	/^( {0,3})([-=])(?=[-= \t]*$)/gm,
+	// Only `|`, `:`, `-` and whitespace, with at least one `-`: after a line break it turns the line above into a table header
+	/^( {0,3})(?=[-|: \t]*-)([-|:])(?=[-|: \t]*$)/gm,
 ];
 
 /**
@@ -94,11 +97,25 @@ export function linkifyBareUrls(node: JSONContent): JSONContent {
 	};
 }
 
+const TABLE_CELLS = ['tableCell', 'tableHeader'];
+
+/**
+ * Copy of the document where line breaks inside table cells are spaces. A GFM cell is a single line,
+ * so a break would be saved as `<br>`, which Rich text can't open again.
+ */
+export function flattenCellBreaks(node: JSONContent, inCell = false): JSONContent {
+	if (inCell && node.type === 'hardBreak') return { type: 'text', text: ' ' };
+	if (!node.content) return node;
+
+	const childrenInCell = inCell || TABLE_CELLS.includes(node.type ?? '');
+	return { ...node, content: node.content.map((child) => flattenCellBreaks(child, childrenInCell)) };
+}
+
 /**
  * The editor's document as markdown. Use instead of `editor.getMarkdown()`.
  */
 export function serializeMarkdown(editor: Editor): string {
-	return editor.markdown?.serialize(linkifyBareUrls(editor.getJSON())) ?? '';
+	return editor.markdown?.serialize(linkifyBareUrls(flattenCellBreaks(editor.getJSON()))) ?? '';
 }
 
 /**
@@ -121,6 +138,32 @@ const RichParagraph = Paragraph.extend({
 	},
 });
 
+/** Shift+Enter and Mod+Enter do nothing while the cursor is in a node of type `name`. */
+const swallowLineBreaksIn = (editor: Editor, name: string) => {
+	const inNode = () => editor.isActive(name);
+	return { 'Shift-Enter': inNode, 'Mod-Enter': inNode };
+};
+
+/*
+ * A GFM table cell holds one line of inline content: no further paragraphs, lists or code blocks, and
+ * no line breaks. Priority is above StarterKit's hard break, so its shortcuts don't run first.
+ */
+const RichTableCell = TableCell.extend({
+	content: 'paragraph',
+	priority: 101,
+	addKeyboardShortcuts() {
+		return swallowLineBreaksIn(this.editor, this.name);
+	},
+});
+
+const RichTableHeader = TableHeader.extend({
+	content: 'paragraph',
+	priority: 101,
+	addKeyboardShortcuts() {
+		return swallowLineBreaksIn(this.editor, this.name);
+	},
+});
+
 /**
  * Extensions of the Rich text editor. Everything here must round-trip through GFM markdown;
  * StarterKit's underline is disabled because markdown has no underline syntax.
@@ -135,7 +178,9 @@ export function createRichExtensions(options: RichExtensionsOptions = {}): Exten
 		}),
 		RichParagraph,
 		RichHeading,
-		TableKit.configure({ table: { resizable: false } }),
+		TableKit.configure({ table: { resizable: false }, tableCell: false, tableHeader: false }),
+		RichTableCell,
+		RichTableHeader,
 		Image.configure({ inline: false }),
 		Placeholder.configure({ placeholder: options.placeholder ?? '' }),
 		Markdown,
