@@ -60,6 +60,34 @@ describe('Services / Mail / templates', () => {
 		expect(await render('base', { projectName: 'Acme' })).toContain('Acme Email Service');
 	});
 
+	test('escapes the project values in the base layout but keeps the body html raw', async () => {
+		const html = await render('base', {
+			projectName: '<script>alert(1)</script>"',
+			projectColor: 'red" onmouseover="alert(1)',
+			projectLogo: 'x" onerror="alert(1)',
+			url: 'https://example.com/?a=1&b="2"',
+			html: '<p class="body">Hello</p>',
+		});
+
+		expect(html).not.toContain('<script>');
+		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;&#34; Email Service');
+		expect(html).toContain('background-color:red&#34; onmouseover=&#34;alert(1);');
+		expect(html).toContain('src="x&#34; onerror=&#34;alert(1)"');
+		expect(html).toContain('href="https://example.com/?a=1&amp;b=&#34;2&#34;"');
+		expect(html).toContain('<p class="body">Hello</p>');
+	});
+
+	test.each(['password-reset', 'user-invitation', 'user-registration'])(
+		'escapes the project values in the "%s" template',
+		async (name) => {
+			const html = await render(name, { projectName: '<b>Acme</b>', url: 'https://example.com/" onclick="x' });
+
+			expect(html).not.toContain('<b>Acme</b>');
+			expect(html).toContain('&lt;b&gt;Acme&lt;/b&gt;');
+			expect(html).toContain('href="https://example.com/&#34; onclick=&#34;x"');
+		}
+	);
+
 	test('renders templates in subfolders and names containing a dot', async () => {
 		expect(await render('sub/nested')).toBe('NESTED');
 		expect(await render('my.tpl')).toBe('DOTTED');

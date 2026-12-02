@@ -2,11 +2,11 @@
 {% block content %}
 
 <p>
-    Welcome to <i>{{ projectName }}</i>. Please click the button below to confirm this email address and activate your account:
+    Welcome to <i>{{ projectName | escape }}</i>. Please click the button below to confirm this email address and activate your account:
 </p>
 
 <p style="text-align: center; padding: 20px 0;">
-    <a href="{{ url }}">
+    <a href="{{ url | escape }}">
         <b>Confirm your email</b>
     </a>
 </p>
@@ -17,7 +17,7 @@
 
 <p>
     Thank you,<br>
-    The {{ projectName }} Team
+    The {{ projectName | escape }} Team
 </p>
 
 {% endblock %}
