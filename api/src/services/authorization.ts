@@ -546,11 +546,15 @@ export class AuthorizationService {
 				presets: {},
 			};
 		} else {
-			permission = this.accountability?.permissions?.find((permission) => {
+			const cachedPermission = this.accountability?.permissions?.find((permission) => {
 				return permission.collection === collection && permission.action === action;
 			});
 
-			if (!permission) throw new ForbiddenException();
+			if (!cachedPermission) throw new ForbiddenException();
+
+			// The permission is shared by every item validated in this request: work on a copy so the validation rules
+			// added below don't pile up on it
+			permission = { ...cachedPermission };
 
 			// Check if you have permission to access the fields you're trying to access
 

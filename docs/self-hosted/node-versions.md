@@ -28,6 +28,16 @@ on it.
 
 See the [Node.js release schedule](https://github.com/nodejs/Release#release-schedule) for the end of life dates.
 
+## Accepted Node.js Versions
+
+The `engines.node` field of d9's packages accepts the supported version and the next one (`^22 || ^24` for 12.x), so you
+can check your extensions and runtime environment on the next version before the switch, as the startup warning asks.
+Installing on any other version fails when `engine-strict` is enabled, and prints a warning otherwise.
+
+The range is bound by [`isolated-vm`](https://github.com/laverdet/isolated-vm), the native module behind the "Run
+Script" operation of Flows: `isolated-vm` 6, used by d9 12.x, doesn't build on Node.js 26, and `isolated-vm` 7, which
+supports Node.js 26, doesn't support Node.js 22. Node.js 26 support comes with the next major release of d9.
+
 ## Startup Warning
 
 Until the switch, the API logs a warning at startup when it runs on a Node.js version that the next major release of d9
