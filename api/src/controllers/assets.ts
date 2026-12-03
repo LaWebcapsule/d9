@@ -220,7 +220,7 @@ router.get(
 
 		const filename = req.params['filename'] ?? file.filename_download;
 		res.attachment(filename);
-		if (file.type) res.setHeader('Content-Type', file.type);
+		res.setHeader('Content-Type', file.type);
 		res.setHeader('X-Content-Type-Options', 'nosniff');
 		res.setHeader('Accept-Ranges', 'bytes');
 
