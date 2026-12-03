@@ -173,11 +173,28 @@ router.get(
 
 		const isHead = req.method.toLowerCase() === 'head';
 
-		const { modified_on, filesize } = await service.getFile(id);
+		const isConditional = req.headers['if-none-match'] !== undefined || req.headers['if-modified-since'] !== undefined;
 
-		res.setHeader('ETag', `W/"${hash({ id, modified_on, filesize, transformation })}"`);
+		// Taken before the transformation is resolved, as resolving alters it
+		const transformationKey = hash(transformation);
 
-		const lastModified = modified_on === null ? undefined : new Date(modified_on);
+		let asset;
+
+		if (isHead) {
+			asset = await service.getAssetInfo(id, transformation, range);
+		} else if (isConditional) {
+			// The transformation is resolved again if the body has to be sent
+			asset = await service.getAssetInfo(id, structuredClone(transformation));
+		} else {
+			asset = await service.getAsset(id, transformation, range);
+		}
+
+		res.setHeader(
+			'ETag',
+			`W/"${hash({ id, modified_on: asset.file.modified_on, filesize: asset.file.filesize, transformationKey })}"`
+		);
+
+		const lastModified = asset.file.modified_on === null ? undefined : new Date(asset.file.modified_on);
 
 		if (lastModified && !Number.isNaN(lastModified.getTime())) {
 			res.setHeader('Last-Modified', lastModified.toUTCString());
@@ -191,14 +208,13 @@ router.get(
 			return res.status(304).end();
 		}
 
-		const asset = await (isHead
-			? service.getAssetInfo(id, transformation, range)
-			: service.getAsset(id, transformation, range)
-		).catch((error) => {
-			res.removeHeader('ETag');
-			res.removeHeader('Last-Modified');
-			throw error;
-		});
+		if (!isHead && !asset.stream) {
+			asset = await service.getAsset(id, transformation, range).catch((error) => {
+				res.removeHeader('ETag');
+				res.removeHeader('Last-Modified');
+				throw error;
+			});
+		}
 
 		const { stream, file, stat } = asset;
 
