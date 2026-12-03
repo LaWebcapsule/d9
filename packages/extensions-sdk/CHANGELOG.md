@@ -1,5 +1,14 @@
 # @wbce-d9/extensions-sdk
 
+## 10.2.1
+
+### Patch Changes
+
+- [#536](https://github.com/LaWebcapsule/d9/pull/536)
+  [`720d4b8`](https://github.com/LaWebcapsule/d9/commit/720d4b8900134ea389c9e69583e116ab43af40ad) - `engines.node`
+  accepts Node.js 24 again (`^22 || ^24`), so you can check your project on Node.js 24 before d9 requires it without
+  `engine-strict` blocking the install. isolated-vm is updated to 6.2.0.
+
 ## 10.2.0
 
 ### Minor Changes
