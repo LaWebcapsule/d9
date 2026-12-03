@@ -1,5 +1,17 @@
 # directus9
 
+## 12.0.30
+
+### Patch Changes
+
+- Updated dependencies [[`eab2e32`](https://github.com/LaWebcapsule/d9/commit/eab2e326c6c27b87955b02d491f384545416c3db),
+  [`dc3b3cb`](https://github.com/LaWebcapsule/d9/commit/dc3b3cb4f4f08034a9005e2935f5e2be44981f6a),
+  [`b410b6f`](https://github.com/LaWebcapsule/d9/commit/b410b6fbe8348d9134a10dd93e74306e541e0026),
+  [`720d4b8`](https://github.com/LaWebcapsule/d9/commit/720d4b8900134ea389c9e69583e116ab43af40ad),
+  [`bcbd0c6`](https://github.com/LaWebcapsule/d9/commit/bcbd0c69dce22447b454b081bf3d43821edf0431),
+  [`2217501`](https://github.com/LaWebcapsule/d9/commit/221750104acb8a4a2fcd265a13271031f0d7a50a)]:
+  - @wbce-d9/api@12.9.2
+
 ## 12.0.29
 
 ### Patch Changes
