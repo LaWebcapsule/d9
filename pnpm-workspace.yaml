@@ -63,6 +63,6 @@ catalog:
   zod: '4.6.7'
   liquidjs: '10.27.2'
   undici: '7.30.1'
-  dompurify: '3.4.17'
+  dompurify: '3.4.18'
   diff: '5.2.2'
   vite: '7.3.7'
