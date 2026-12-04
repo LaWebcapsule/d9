@@ -100,3 +100,27 @@ describe('Services / Mail / templates', () => {
 		}
 	);
 });
+
+describe('Services / Mail / project color', () => {
+	const send = async (project_color: unknown) => {
+		const db = knex.default({ client: MockClient });
+		createTracker(db).on.select('directus_settings').response({ project_color });
+		const service = new MailService({ knex: db, schema: {} as SchemaOverview });
+		const sent = await service.send<{ html: string }>({ to: 'a@example.com', template: { name: 'base', data: {} } });
+		return sent.html;
+	};
+
+	test.each(['#6644FF', '#64f', '#6644ff80'])('uses the hex project color %s', async (color) => {
+		expect(await send(color)).toContain(`background-color:${color};`);
+	});
+
+	test.each(['red;background:url(https://example.com/x)', 'red', 'rgb(0,0,0)', '#12345', null])(
+		'falls back to the default color for the project color %s',
+		async (color) => {
+			const html = await send(color);
+
+			expect(html).not.toContain('example.com/x');
+			expect(html).toContain('background-color:#546e7a;');
+		}
+	);
+});
