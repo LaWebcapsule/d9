@@ -22,8 +22,10 @@ const svg = (color: string, hide: boolean) => `
 </svg>`;
 
 export function setFavicon(color: string | null | undefined, hide = false): void {
-	// The color is written into SVG markup below, so anything that isn't a plain hex color is replaced by the default
-	color = color && isHex(color) ? color : cssVar('--primary');
+	// The color is written into SVG markup below, so anything that isn't a plain hex color is replaced by the default.
+	// --primary can be overridden by the custom CSS of the settings, so it has to be a hex color too
+	if (!color || !isHex(color)) color = cssVar('--primary');
+	if (!isHex(color)) color = '#6644ff';
 
 	const icon = svg(color, hide);
 	const wrapper = document.createElement('div');

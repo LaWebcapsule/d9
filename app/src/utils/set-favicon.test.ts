@@ -1,9 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { setFavicon } from '@/utils/set-favicon';
+import { cssVar } from '@wbce-d9/utils/browser';
 
 vi.mock('@wbce-d9/utils/browser', () => ({
-	cssVar: vi.fn().mockReturnValue('#6644ff'),
+	cssVar: vi.fn().mockReturnValue('#00aa00'),
 }));
 
 afterEach(() => {
@@ -27,12 +28,21 @@ test('Uses a valid hex project color', () => {
 	expect(getFaviconMarkup('#FF0000')).toContain('fill: #FF0000;');
 });
 
-test('Falls back to the default color without a project color', () => {
-	expect(getFaviconMarkup(null)).toContain('fill: #6644ff;');
+test('Falls back to the primary color without a project color', () => {
+	expect(getFaviconMarkup(null)).toContain('fill: #00aa00;');
 });
 
 test('Does not write markup smuggled in through the project color', () => {
 	const markup = getFaviconMarkup('red;}</style><img src=x onerror=alert(1)><style>');
+
+	expect(markup).not.toContain('<img');
+	expect(markup).toContain('fill: #00aa00;');
+});
+
+test('Does not write markup smuggled in through the primary color', () => {
+	vi.mocked(cssVar).mockReturnValueOnce('red;}</style><img src=x onerror=alert(1)><style>');
+
+	const markup = getFaviconMarkup(null);
 
 	expect(markup).not.toContain('<img');
 	expect(markup).toContain('fill: #6644ff;');
