@@ -42,8 +42,13 @@ export class RolesService extends ItemsService {
 			(user) => user.id
 		);
 
+		// Deletions can be objects of the key and conditions
+		const deletedKeys = Array.isArray(users)
+			? []
+			: users.delete.map((user) => (typeof user === 'object' && user !== null ? user['id'] : user));
+
 		const usersThatAreRemoved = usersThatWereInRoleBefore.filter((id) =>
-			Array.isArray(users) ? userKeys.includes(id) === false : users.delete.includes(id) === true
+			Array.isArray(users) ? userKeys.includes(id) === false : deletedKeys.includes(id) === true
 		);
 
 		const usersThatAreAdded = Array.isArray(users) ? users : users.create;

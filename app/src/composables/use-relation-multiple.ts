@@ -2,10 +2,11 @@ import api from '@/api';
 import { RelationM2A } from '@/composables/use-relation-m2a';
 import { RelationM2M } from '@/composables/use-relation-m2m';
 import { RelationO2M } from '@/composables/use-relation-o2m';
+import { META_KEY, getDeleteKey, useDetectConflicts, withDeleteConditions, withOnlyIf } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { Filter, Item } from '@wbce-d9/types';
 import { getEndpoint, toArray } from '@wbce-d9/utils';
-import { clamp, cloneDeep, get, isEqual, merge } from 'lodash';
+import { clamp, cloneDeep, get, isEqual, isPlainObject, merge } from 'lodash';
 import { Ref, computed, ref, unref, watch } from 'vue';
 
 export type RelationQueryMultiple = {
@@ -27,7 +28,8 @@ export type DisplayItem = {
 export type ChangesItem = {
 	create: Record<string, any>[];
 	update: Record<string, any>[];
-	delete: (string | number)[];
+	/** Primary keys, or objects of the primary key and the conditions for deleting the item */
+	delete: (string | number | Record<string, any>)[];
 };
 
 export function useRelationMultiple(
@@ -36,6 +38,7 @@ export function useRelationMultiple(
 	relation: Ref<RelationM2A | RelationM2M | RelationO2M | undefined>,
 	itemId: Ref<string | number>
 ) {
+	const detectConflicts = useDetectConflicts();
 	const loading = ref(false);
 	const fetchedItems = ref<Record<string, any>[]>([]);
 	const existingItemCount = ref(0);
@@ -117,7 +120,9 @@ export function useRelationMultiple(
 				(edit) => typeof edit === 'object' && edit[targetPKField] === item[targetPKField]
 			);
 
-			const deleteIndex = _value.value.delete.findIndex((id) => id === item[targetPKField]);
+			const deleteIndex = _value.value.delete.findIndex(
+				(entry) => getDeleteKey(entry, targetPKField) === item[targetPKField]
+			);
 
 			let updatedItem: Record<string, any> = cloneDeep(item);
 
@@ -214,18 +219,18 @@ export function useRelationMultiple(
 
 			for (const item of items) {
 				if (item.$type === undefined || item.$index === undefined) {
-					target.value.update.push(cleanItem(item));
+					target.value.update.push(withConditions(item));
 				} else if (item.$type === 'created') {
 					target.value.create[item.$index] = cleanItem(item);
 				} else if (item.$type === 'updated') {
 					if (isEmpty(item)) target.value.update.splice(item.$index, 1);
-					else target.value.update[item.$index] = cleanItem(item);
+					else target.value.update[item.$index] = withConditions(item);
 				} else if (item.$type === 'deleted') {
 					if (item.$edits !== undefined) {
 						if (isEmpty(item)) target.value.update.splice(item.$index, 1);
-						else target.value.update[item.$edits] = cleanItem(item);
+						else target.value.update[item.$edits] = withConditions(item);
 					} else {
-						target.value.update.push(cleanItem(item));
+						target.value.update.push(withConditions(item));
 					}
 				}
 			}
@@ -243,14 +248,14 @@ export function useRelationMultiple(
 
 			for (const item of items) {
 				if (item.$type === undefined || item.$index === undefined) {
-					target.value.delete.push(item[pkField]);
+					target.value.delete.push(withDeleteConditionsOf(item[pkField]));
 				} else if (item.$type === 'created') {
 					target.value.create.splice(item.$index, 1);
 				} else if (item.$type === 'updated') {
 					if (isItemSelected(item)) {
 						target.value.update.splice(item.$index, 1);
 					} else {
-						target.value.delete.push(item[pkField]);
+						target.value.delete.push(withDeleteConditionsOf(item[pkField]));
 					}
 				} else if (item.$type === 'deleted') {
 					target.value.delete.splice(item.$index, 1);
@@ -300,6 +305,73 @@ export function useRelationMultiple(
 		function updateValue() {
 			target.value = cloneDeep(target.value);
 		}
+
+		/**
+		 * The item to delete with the digests of its loaded values, see `withConditions`
+		 */
+		function withDeleteConditionsOf(key: string | number) {
+			const info = relation.value;
+			if (!detectConflicts || !info) return key;
+
+			return withDeleteConditions(getTargetCollection(info), getTargetPKField(info), getFetchedItem(key), key);
+		}
+
+		/**
+		 * Add the digests of the loaded values of the changed fields, so the API can detect if someone else
+		 * changed them in the meantime. Conditions that already exist are kept, like the ones the item drawer
+		 * adds with the values it loaded: the list only loads the fields it displays.
+		 */
+		function withConditions(item: DisplayItem) {
+			const entry = cleanItem(item);
+			const info = relation.value;
+			if (!detectConflicts || !info) return entry;
+
+			const original = getFetchedItem(entry[getTargetPKField(info)]) ?? {};
+			const result = withOnlyIf(getTargetCollection(info), original, { ...entry, [META_KEY]: item[META_KEY] });
+
+			if (info.type === 'm2m' || info.type === 'm2a') {
+				const junctionField = info.junctionField.field;
+				const related = result[junctionField];
+
+				const relatedCollection =
+					info.type === 'm2m'
+						? info.relatedCollection.collection
+						: result[info.collectionField.field] ?? original[info.collectionField.field];
+
+				const relatedPKField =
+					info.type === 'm2m'
+						? info.relatedPrimaryKeyField.field
+						: relatedCollection && info.relationPrimaryKeyFields[relatedCollection]?.field;
+
+				if (isPlainObject(related) && relatedCollection && relatedPKField) {
+					// Only the values of the same related item are the base of the edits
+					const originalRelated = original[junctionField];
+
+					const isSameItem =
+						isPlainObject(originalRelated) &&
+						related[relatedPKField] !== undefined &&
+						related[relatedPKField] === originalRelated[relatedPKField];
+
+					result[junctionField] = withOnlyIf(relatedCollection, isSameItem ? originalRelated : {}, related);
+				}
+			}
+
+			return result;
+		}
+	}
+
+	function getTargetCollection(info: RelationM2A | RelationM2M | RelationO2M) {
+		return info.type === 'o2m' ? info.relatedCollection.collection : info.junctionCollection.collection;
+	}
+
+	function getTargetPKField(info: RelationM2A | RelationM2M | RelationO2M) {
+		return info.type === 'o2m' ? info.relatedPrimaryKeyField.field : info.junctionPrimaryKeyField.field;
+	}
+
+	function getFetchedItem(key: string | number | undefined) {
+		if (key === undefined || !relation.value) return undefined;
+		const pkField = getTargetPKField(relation.value);
+		return fetchedItems.value.find((item) => item[pkField] === key);
 	}
 
 	async function updateFetchedItems() {
@@ -639,7 +711,9 @@ export function useRelationMultiple(
 			} else if (relation.value?.type === 'm2m') {
 				if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
 
-				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]);
+				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter(
+					(key) => !key.startsWith('$')
+				);
 
 				return (
 					topLevelKeys.length === 2 &&
@@ -651,7 +725,9 @@ export function useRelationMultiple(
 			} else if (relation.value?.type === 'm2a') {
 				if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
 
-				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]);
+				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter(
+					(key) => !key.startsWith('$')
+				);
 
 				if (
 					topLevelKeys.length === 2 &&
