@@ -129,15 +129,6 @@ jobs:
         with:
           registry: https://registry.npmjs.org
 
-      - name: Switch to Node 24 for Trusted Publishing
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Reinstall pnpm for Node 24
-        uses: pnpm/action-setup@v4
-
       - name: Publish packages to NPM
         env:
           NPM_CONFIG_PROVENANCE: "true"
