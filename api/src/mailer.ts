@@ -3,6 +3,8 @@ import nodemailer from 'nodemailer';
 import env from './env.js';
 import logger from './logger.js';
 import { getConfigFromEnv } from './utils/get-config-from-env.js';
+import { MailkubeTransport } from './utils/mailkube-transport.js';
+import { mainVersion } from './utils/package.js';
 
 import { createRequire } from 'node:module';
 
@@ -80,6 +82,17 @@ export default function getMailer(): Transporter {
 			port: 587,
 			auth,
 		} as Record<string, unknown>);
+	} else if (transportName === 'mailkube') {
+		const mailkube = require('@mailkube/mailkube-node');
+		const apiKey = env['EMAIL_MAILKUBE_API_KEY'];
+
+		transporter = nodemailer.createTransport(
+			new MailkubeTransport(mailkube, {
+				// A key read through EMAIL_MAILKUBE_API_KEY_FILE keeps the file's trailing newline
+				apiKey: apiKey ? String(apiKey).trim() : undefined,
+				userAgentSuffix: String(env['EMAIL_MAILKUBE_USER_AGENT_SUFFIX'] ?? '').trim() || `d9/${mainVersion}`,
+			})
+		);
 	} else {
 		logger.warn('Illegal transport given for email. Check the EMAIL_TRANSPORT env var.');
 	}
