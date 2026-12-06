@@ -1006,11 +1006,11 @@ Alternatively, you can provide the individual connection parameters:
 
 ## Email
 
-| Variable             | Description                                                                          | Default Value          |
-| -------------------- | ------------------------------------------------------------------------------------ | ---------------------- |
-| `EMAIL_VERIFY_SETUP` | Check if email setup is properly configured.                                         | `true`                 |
-| `EMAIL_FROM`         | Email address from which emails are sent.                                            | `no-reply@example.com` |
-| `EMAIL_TRANSPORT`    | What to use to send emails. One of `sendmail`, `smtp`, `mailgun`, `sendgrid`, `ses`. | `sendmail`             |
+| Variable             | Description                                                                                      | Default Value          |
+| -------------------- | ------------------------------------------------------------------------------------------------ | ---------------------- |
+| `EMAIL_VERIFY_SETUP` | Check if email setup is properly configured.                                                     | `true`                 |
+| `EMAIL_FROM`         | Email address from which emails are sent.                                                        | `no-reply@example.com` |
+| `EMAIL_TRANSPORT`    | What to use to send emails. One of `sendmail`, `smtp`, `mailgun`, `sendgrid`, `ses`, `mailkube`. | `sendmail`             |
 
 Based on the `EMAIL_TRANSPORT` used, you must also provide the following configurations:
 
@@ -1055,6 +1055,18 @@ Based on the `EMAIL_TRANSPORT` used, you must also provide the following configu
 | `EMAIL_SES_CREDENTIALS__ACCESS_KEY_ID`     | Your AWS SES access key ID. | --            |
 | `EMAIL_SES_CREDENTIALS__SECRET_ACCESS_KEY` | Your AWS SES secret key.    | --            |
 | `EMAIL_SES_REGION`                         | Your AWS SES region.        | --            |
+
+### Mailkube (`mailkube`)
+
+| Variable                           | Description                                                                 | Default Value  |
+| ---------------------------------- | --------------------------------------------------------------------------- | -------------- |
+| `EMAIL_MAILKUBE_API_KEY`           | Your Mailkube API key. `EMAIL_FROM` must be an address on the key's domain. | --             |
+| `EMAIL_MAILKUBE_USER_AGENT_SUFFIX` | Token added to the `User-Agent` of requests to the Mailkube API.            | `d9/<version>` |
+
+This transport uses [`@mailkube/mailkube-node`](https://www.npmjs.com/package/@mailkube/mailkube-node), an optional
+dependency of d9 that needs Node.js 22.12 or later. Mailkube refuses a message with more than 20 link domains, a link to
+a domain flagged by a reputation check, markup such as `<script>`, or more than 50 `to` addresses, which matters for
+flows that mail content written by others.
 
 ## Admin Account
 
