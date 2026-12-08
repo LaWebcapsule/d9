@@ -1,5 +1,19 @@
 # @wbce-d9/api
 
+## 12.9.3
+
+### Patch Changes
+
+- [#541](https://github.com/LaWebcapsule/d9/pull/541)
+  [`7373554`](https://github.com/LaWebcapsule/d9/commit/737355468b41a1835a22cae77d0993926e15f117) - security: Fixed an
+  SQL injection through the geometry field type (GHSA-chfm-g7r3-vv42): `POST /collections` didn't check the types of the
+  fields it creates, and any type starting with `geometry` had its subtype written into the `CREATE TABLE` statement as
+  is. Only the known geometry types (`geometry`, `geometry.Point`, `geometry.LineString`, `geometry.Polygon`,
+  `geometry.MultiPoint`, `geometry.MultiLineString`, `geometry.MultiPolygon`) are now accepted when a column is created.
+- Updated dependencies
+  [[`2138dc1`](https://github.com/LaWebcapsule/d9/commit/2138dc1f229351b31d738c351714d011409e9f61)]:
+  - @wbce-d9/app@11.5.0
+
 ## 12.9.2
 
 ### Patch Changes
