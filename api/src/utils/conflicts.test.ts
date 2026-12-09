@@ -1,12 +1,13 @@
 import type { SchemaOverview } from '@wbce-d9/types';
-import { sha256Digest } from '@wbce-d9/utils';
+import { sha256Digest, toArray } from '@wbce-d9/utils';
 import type { Knex } from 'knex';
 import knex from 'knex';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import emitter from '../emitter.js';
 import { ConflictException, ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
 import { ItemsService } from '../services/items.js';
-import { sha256DigestAsync } from './conflicts.js';
+import { PayloadService } from '../services/payload.js';
+import { sha256DigestAsync, type Conflict } from './conflicts.js';
 
 let db: Knex;
 
@@ -693,6 +694,74 @@ describe('edit conflicts', () => {
 		]);
 
 		expect(await db('articles').where({ status: 'published' })).toHaveLength(0);
+	});
+
+	it('only sends the update actions of a batch once all items are saved', async () => {
+		await db('articles').insert({ id: 2, title: 'Second', status: 'draft' });
+		await db('articles').where({ id: 2 }).update({ status: 'archived' });
+
+		const emitAction = vi.spyOn(emitter, 'emitAction');
+
+		const updateActions = () =>
+			emitAction.mock.calls.filter(([event]) => toArray(event as string | string[]).includes('items.update'));
+
+		try {
+			await conflictOf(
+				service().updateBatch([
+					{ id: 1, status: 'published', $__meta: { onlyIf: { status: { _eq: 'draft' } } } },
+					{ id: 2, status: 'published', $__meta: { onlyIf: { status: { _eq: 'draft' } } } },
+				])
+			);
+
+			expect(updateActions()).toEqual([]);
+
+			await service().updateBatch([{ id: 1, status: 'published', $__meta: { onlyIf: { status: { _eq: 'draft' } } } }]);
+
+			expect(updateActions()).toEqual([
+				[['items.update', 'articles.items.update'], expect.objectContaining({ keys: [1] }), expect.anything()],
+			]);
+		} finally {
+			emitAction.mockRestore();
+		}
+	});
+
+	it('does not link a nested many-to-one item that is gone', async () => {
+		await db('authors').where({ id: 5 }).delete();
+
+		const conflicts: Conflict[] = [];
+
+		const { payload } = await new PayloadService('articles', { knex: db, schema, accountability: admin }).processM2O(
+			{ title: 'Mine', author: { id: 5, name: 'Jane Doe', $__meta: { onlyIf: {} } } },
+			{ conflicts, emitEvents: false }
+		);
+
+		// The parent pointing to it would fail on the foreign key before the conflict is reported
+		expect(payload).toEqual({ title: 'Mine' });
+		expect(conflicts).toEqual([{ collection: 'authors', key: 5, action: 'update', type: 'unavailable' }]);
+	});
+
+	describe('singletons', () => {
+		beforeEach(async () => {
+			await db('articles').delete();
+		});
+
+		it('reports a singleton that is gone instead of creating one with only the changes', async () => {
+			const error = await conflictOf(
+				service().upsertSingleton({ title: 'Mine', $__meta: { onlyIf: {} } }, { emitEvents: false })
+			);
+
+			expect(error.extensions['conflicts']).toEqual([
+				{ collection: 'articles', key: null, action: 'update', type: 'unavailable' },
+			]);
+
+			expect(await db('articles')).toHaveLength(0);
+		});
+
+		it('creates a singleton that does not exist without conditions', async () => {
+			await service().upsertSingleton({ title: 'Mine' }, { emitEvents: false });
+
+			expect(await db('articles')).toMatchObject([{ title: 'Mine' }]);
+		});
 	});
 
 	it.each([

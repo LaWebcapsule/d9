@@ -91,7 +91,8 @@ export type OnlyIf = Record<string, { _sha256: string }>;
  */
 export type EditConflict = {
 	collection: string;
-	key: string | number;
+	/** `null` for a singleton that is gone */
+	key: string | number | null;
 	action: 'update' | 'delete';
 	/**
 	 * `unavailable`: the item doesn't exist anymore or can't be read anymore, the API doesn't tell which
@@ -376,7 +377,8 @@ function getNewListValues(
 type Visitor = {
 	/** `parent` is the item that contains a many-to-one item, and the field it is in */
 	item?: (collection: string, item: Record<string, any>, parent?: { item: Record<string, any>; field: string }) => void;
-	alterations?: (collection: string, alterations: Record<string, any>) => void;
+	/** `parentField` is the field of the items that links them to the item the alterations belong to */
+	alterations?: (collection: string, alterations: Record<string, any>, parentField: string) => void;
 };
 
 /**
@@ -401,7 +403,7 @@ export function walkEdits(
 			if (type === 'o2m') {
 				const children = Array.isArray(value) ? value : [...(value.create ?? []), ...(value.update ?? [])];
 
-				if (!Array.isArray(value)) visitor.alterations?.(relation.collection, value);
+				if (!Array.isArray(value)) visitor.alterations?.(relation.collection, value, relation.field);
 
 				for (const child of children) {
 					if (isPlainObject(child)) walkEdits(relation.collection, child, visitor);
@@ -427,8 +429,9 @@ export function resolveEditConflicts(options: {
 	conflicts: EditConflict[];
 	choices: ConflictChoice[];
 }): { edits: Record<string, any>; rootOnlyIf: OnlyIf } {
-	const { collection, primaryKey, conflicts, choices } = options;
+	const { collection, primaryKey, conflicts } = options;
 	const fieldsStore = useFieldsStore();
+	const choices = getReferenceChoices(conflicts, options.choices);
 
 	const edits = cloneDeep(options.edits);
 	const rootOnlyIf = { ...options.rootOnlyIf };
@@ -443,6 +446,7 @@ export function resolveEditConflicts(options: {
 			if (conflict.type !== 'changed' || !conflict.field) return;
 
 			applyFieldChoice(edits, rootOnlyIf, conflict.field, choice, conflict.current);
+			if (choice === 'theirs') dropReferencePartner(conflict.collection, edits, rootOnlyIf, conflict.field);
 			return;
 		}
 
@@ -451,7 +455,7 @@ export function resolveEditConflicts(options: {
 		const isConflictItem = (item: Record<string, any>) => isSameKey(item[primaryKeyField], conflict.key);
 
 		walkEdits(collection, edits, {
-			alterations(childCollection, alterations) {
+			alterations(childCollection, alterations, parentField) {
 				if (childCollection !== conflict.collection) return;
 
 				if (conflict.action === 'delete') {
@@ -471,11 +475,18 @@ export function resolveEditConflicts(options: {
 					return;
 				}
 
-				if (conflict.type !== 'unavailable') return;
-
 				const index = (alterations.update ?? []).findIndex(isConflictItem);
 
 				if (index === -1) return;
+
+				// Someone else linked the item to another item: keeping that drops the changes made to it here, the
+				// item belongs to the other one now
+				if (conflict.type === 'changed' && conflict.field === parentField) {
+					if (choice === 'theirs') alterations.update.splice(index, 1);
+					return;
+				}
+
+				if (conflict.type !== 'unavailable') return;
 
 				const [removed] = alterations.update.splice(index, 1);
 
@@ -491,6 +502,11 @@ export function resolveEditConflicts(options: {
 
 				if (conflict.type === 'changed' && conflict.field) {
 					applyFieldChoice(item, item[META_KEY].onlyIf, conflict.field, choice, conflict.current);
+
+					if (choice === 'theirs') {
+						dropReferencePartner(conflict.collection, item, item[META_KEY].onlyIf, conflict.field);
+					}
+
 					return;
 				}
 
@@ -508,6 +524,60 @@ export function resolveEditConflicts(options: {
 	});
 
 	return { edits, rootOnlyIf };
+}
+
+/**
+ * The collection field and the item field of a many-to-any reference, if the field is one of them
+ */
+export function getReferenceFields(
+	collection: string,
+	field: string
+): { collectionField: string; itemField: string } | null {
+	const relation = useRelationsStore().relations.find(
+		(relation) =>
+			relation.collection === collection &&
+			relation.meta?.one_collection_field &&
+			(relation.field === field || relation.meta.one_collection_field === field)
+	);
+
+	return relation?.meta?.one_collection_field
+		? { collectionField: relation.meta.one_collection_field, itemField: relation.field }
+		: null;
+}
+
+/**
+ * The collection and the item of a many-to-any reference only make sense together: when both have a conflict,
+ * the choice for the collection applies to the item too
+ */
+function getReferenceChoices(conflicts: EditConflict[], choices: ConflictChoice[]): ConflictChoice[] {
+	return conflicts.map((conflict, index) => {
+		const choice = choices[index] ?? 'mine';
+		const reference = conflict.field ? getReferenceFields(conflict.collection, conflict.field) : null;
+
+		if (!reference || conflict.field !== reference.itemField) return choice;
+
+		const collectionIndex = conflicts.findIndex(
+			(other) =>
+				other.collection === conflict.collection &&
+				String(other.key) === String(conflict.key) &&
+				other.field === reference.collectionField
+		);
+
+		return collectionIndex === -1 ? choice : choices[collectionIndex] ?? 'mine';
+	});
+}
+
+/**
+ * Keeping their collection or item of a many-to-any reference keeps their whole reference
+ */
+function dropReferencePartner(collection: string, item: Record<string, any>, onlyIf: OnlyIf, field: string) {
+	const reference = getReferenceFields(collection, field);
+	if (!reference) return;
+
+	const partner = field === reference.collectionField ? reference.itemField : reference.collectionField;
+
+	delete item[partner];
+	delete onlyIf[partner];
 }
 
 function applyFieldChoice(

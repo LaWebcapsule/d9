@@ -283,6 +283,34 @@ describe('Edit conflicts', () => {
 		return usable;
 	}
 
+	test('ignores the late response of the item shown before', async () => {
+		useFieldsStore().fields = fields;
+
+		vi.mocked(useCollection).mockReturnValue({
+			info: computed(() => ({ collection: 'test', meta: { singleton: false, archive_field: null } })),
+			primaryKeyField: computed(() => primaryKeyField),
+			fields: computed(() => fields),
+		} as any);
+
+		let resolveFirst: (value: unknown) => void = () => undefined;
+
+		vi.mocked(api.get)
+			.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+			.mockResolvedValueOnce({ data: { data: { id: 2, title: 'Second', status: 'draft' } } });
+
+		const primaryKey = ref<string | number | null>(1);
+		const { item, loading } = useItem(ref('test'), primaryKey, {}, { detectConflicts: true });
+
+		primaryKey.value = 2;
+		await flushPromises();
+
+		resolveFirst({ data: { data: { id: 1, title: 'First', status: 'draft' } } });
+		await flushPromises();
+
+		expect(item.value?.['title']).toBe('Second');
+		expect(loading.value).toBe(false);
+	});
+
 	test('sends the hashes of the loaded values of the changed fields', async () => {
 		vi.mocked(api.patch).mockResolvedValue({ data: { data: { id: 1, title: 'Mine', status: 'draft' } } });
 
@@ -372,6 +400,29 @@ describe('Edit conflicts', () => {
 				onlyIf: { title: { _sha256: sha256Digest('Title') }, status: { _sha256: sha256Digest('published') } },
 			},
 		});
+	});
+
+	test('saves a singleton that does not exist yet without conditions', async () => {
+		vi.mocked(api.patch).mockResolvedValue({ data: { data: { id: 1, title: 'Mine', status: 'draft' } } });
+
+		useFieldsStore().fields = fields;
+
+		vi.mocked(useCollection).mockReturnValue({
+			info: computed(() => ({ collection: 'test', meta: { singleton: true, archive_field: null } })),
+			primaryKeyField: computed(() => primaryKeyField),
+			fields: computed(() => fields),
+		} as any);
+
+		// The API responds with the default values
+		vi.mocked(api.get).mockResolvedValue({ data: { data: { id: null, status: 'draft' } } });
+
+		const { edits, save } = useItem(ref('test'), ref(null), {}, { detectConflicts: true });
+		await flushPromises();
+
+		edits.value = { title: 'Mine' };
+		await save();
+
+		expect(api.patch).toHaveBeenCalledWith('/items/test', { title: 'Mine' });
 	});
 
 	test('resolves the conflicts of a singleton', async () => {

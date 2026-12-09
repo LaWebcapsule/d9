@@ -5,6 +5,7 @@ import { RelationO2M } from '@/composables/use-relation-o2m';
 import {
 	META_KEY,
 	getDeleteKey,
+	getOnlyIf,
 	registerLoadedList,
 	useDetectConflicts,
 	withDeleteConditions,
@@ -348,6 +349,19 @@ export function useRelationMultiple(
 			const original = getFetchedItem(entry[getTargetPKField(info)]) ?? {};
 			const result = withOnlyIf(getTargetCollection(info), original, { ...entry, [META_KEY]: item[META_KEY] });
 
+			// The changes belong to the item as part of this list: if someone else linked it to another item in the
+			// meantime, saving them would link it back. Also checks that the item still exists when only its own
+			// nested items were changed.
+			const parentField = info.reverseJunctionField.field;
+
+			if (!(parentField in entry)) {
+				const parentCondition = getOnlyIf(getTargetCollection(info), original, [parentField]);
+
+				if (Object.keys(parentCondition).length > 0) {
+					result[META_KEY] = { onlyIf: { ...result[META_KEY]?.onlyIf, ...parentCondition } };
+				}
+			}
+
 			if (info.type === 'm2m' || info.type === 'm2a') {
 				const junctionField = info.junctionField.field;
 				const related = result[junctionField];
@@ -429,6 +443,9 @@ export function useRelationMultiple(
 		}
 
 		if (relation.value.sortField) fields.add(relation.value.sortField);
+
+		// The base of the condition on the link to the item, see `withConditions`
+		if (detectConflicts) fields.add(reverseJunctionField);
 
 		try {
 			loading.value = true;

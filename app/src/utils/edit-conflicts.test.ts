@@ -343,6 +343,108 @@ describe('walkEdits', () => {
 	});
 });
 
+describe('resolveEditConflicts: many-to-any reference', () => {
+	const changed = (field: string, current: unknown): EditConflict => ({
+		collection: 'articles_blocks',
+		key: 7,
+		action: 'update',
+		type: 'changed',
+		field,
+		current,
+	});
+
+	const edits = () => ({
+		blocks: {
+			create: [],
+			update: [
+				{
+					id: 7,
+					collection: 'heroes',
+					item: { id: 5, name: 'Mine' },
+					$__meta: {
+						onlyIf: { collection: { _sha256: sha256Digest('heroes') }, item: { _sha256: sha256Digest('5') } },
+					},
+				},
+			],
+			delete: [],
+		},
+	});
+
+	const resolve = (conflicts: EditConflict[], choices: ('mine' | 'theirs')[]) =>
+		resolveEditConflicts({ collection: 'articles', primaryKey: 1, edits: edits(), rootOnlyIf: {}, conflicts, choices })
+			.edits['blocks'].update[0];
+
+	test('the choice for the collection applies to the item', () => {
+		const block = resolve([changed('collection', 'code'), changed('item', '2')], ['theirs', 'mine']);
+
+		expect(block).not.toHaveProperty('collection');
+		expect(block).not.toHaveProperty('item');
+	});
+
+	test('keeping their item keeps their collection', () => {
+		const block = resolve([changed('item', '2')], ['theirs']);
+
+		expect(block).not.toHaveProperty('collection');
+		expect(block).not.toHaveProperty('item');
+	});
+
+	test('keeping my reference keeps both', () => {
+		const block = resolve([changed('collection', 'code'), changed('item', '2')], ['mine', 'theirs']);
+
+		expect(block).toMatchObject({ collection: 'heroes', item: { id: 5, name: 'Mine' } });
+
+		expect(block.$__meta.onlyIf).toEqual({
+			collection: { _sha256: sha256Digest('code') },
+			item: { _sha256: sha256Digest('2') },
+		});
+	});
+});
+
+describe('resolveEditConflicts: link of a nested item', () => {
+	const movedTranslation: EditConflict = {
+		collection: 'articles_translations',
+		key: 10,
+		action: 'update',
+		type: 'changed',
+		field: 'articles_id',
+		current: 2,
+	};
+
+	const edits = () => ({
+		translations: {
+			create: [],
+			update: [
+				{
+					id: 10,
+					body: 'Mine',
+					$__meta: { onlyIf: { body: { _sha256: sha256Digest('Body') }, articles_id: { _sha256: sha256Digest(1) } } },
+				},
+			],
+			delete: [],
+		},
+	});
+
+	const resolve = (choice: 'mine' | 'theirs') =>
+		resolveEditConflicts({
+			collection: 'articles',
+			primaryKey: 1,
+			edits: edits(),
+			rootOnlyIf: {},
+			conflicts: [movedTranslation],
+			choices: [choice],
+		}).edits;
+
+	test('keeping theirs drops the changes, the item belongs to the other item now', () => {
+		expect(resolve('theirs')['translations'].update).toEqual([]);
+	});
+
+	test('keeping mine saves the changes and links the item back', () => {
+		expect(resolve('mine')['translations'].update[0].$__meta.onlyIf.articles_id).toEqual({
+			_sha256: sha256Digest(2),
+		});
+	});
+});
+
 describe('resolveEditConflicts', () => {
 	const changedTitle: EditConflict = {
 		collection: 'articles',

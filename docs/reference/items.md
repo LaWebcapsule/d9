@@ -357,7 +357,9 @@ Each condition has one of these operators:
 - `_eq`: the value the changes are based on, as the API returns it. Values are compared exactly, including their type
   (`5` is not `"5"`). Many-to-one fields are compared as the foreign key.
 - `_sha256`: the SHA-256 hex digest of the value the changes are based on, to keep the request small for large values.
-  The digest is taken of the JSON of the value with sorted object keys, see `sha256Digest()` in `@wbce-d9/utils`.
+  The digest is taken of the JSON of the value without whitespace, with the object keys sorted by their UTF-16 code
+  units at every level, also integer-like keys (`{"10":"a","2":"b"}`). `undefined` is `null`, dates are ISO strings. See
+  `sha256Digest()` in `@wbce-d9/utils`.
 
 ```json
 {

@@ -28,6 +28,8 @@ content:
                           oneOf:
                             - type: integer
                             - type: string
+                          nullable: true
+                          description: Primary key of the item, `null` for a singleton that doesn't exist anymore.
                         action:
                           type: string
                           enum:

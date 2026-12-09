@@ -446,13 +446,17 @@ function useActions() {
 
 		const junctionField = props.junctionField;
 		const originalRelated = junctionField ? initialValues.value[junctionField] : null;
+		const relatedKeyField = relatedPrimaryKeyField.value?.field;
 
 		if (
 			junctionField &&
 			relatedCollection.value &&
+			relatedKeyField &&
 			props.relatedPrimaryKey !== '+' &&
 			isPlainObject(result[junctionField]) &&
-			isPlainObject(originalRelated)
+			isPlainObject(originalRelated) &&
+			// The loaded junction item can point to another related item than the one that was edited
+			String(originalRelated[relatedKeyField]) === String(props.relatedPrimaryKey)
 		) {
 			result = {
 				...result,

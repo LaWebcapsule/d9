@@ -27,7 +27,8 @@ export type ItemConditions = { key: PrimaryKey; onlyIf: OnlyIf };
 
 export type Conflict = {
 	collection: string;
-	key: PrimaryKey;
+	/** `null` for a singleton that is gone */
+	key: PrimaryKey | null;
 	/** What the client tried to do with the item */
 	action: 'update' | 'delete';
 	/**
@@ -191,6 +192,16 @@ export function withoutUnavailable(keys: PrimaryKey[], conflicts: Conflict[]): P
 	);
 
 	return keys.filter((key) => !unavailable.has(String(key)));
+}
+
+/**
+ * Whether an item is reported as unavailable
+ */
+export function isUnavailable(conflicts: Conflict[] | undefined, collection: string, key: PrimaryKey): boolean {
+	return !!conflicts?.some(
+		(conflict) =>
+			conflict.type === 'unavailable' && conflict.collection === collection && String(conflict.key) === String(key)
+	);
 }
 
 /**

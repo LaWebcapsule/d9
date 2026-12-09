@@ -551,7 +551,28 @@ describe('edit conflict base hashes', () => {
 		wrapper.vm.update({ id: 2, name: 'test2-edited' });
 
 		expect(wrapper.vm.value.update).toEqual([
-			{ id: 2, name: 'test2-edited', $__meta: { onlyIf: { name: { _sha256: sha256Digest('test2') } } } },
+			{
+				id: 2,
+				name: 'test2-edited',
+				// The link to the item, so the changes don't link it back when someone else linked it to another one
+				$__meta: { onlyIf: { name: { _sha256: sha256Digest('test2') }, facility: { _sha256: sha256Digest(1) } } },
+			},
+		]);
+	});
+
+	test('checks the link to the item when only nested items of a loaded item were changed', async () => {
+		const wrapper = mount(TestComponent, {
+			props: { relation: relationO2M, value: [], id: 1 },
+			global: detectConflicts,
+		});
+
+		await flushPromises();
+
+		const shifts = { create: [{ day: 'Monday' }], update: [], delete: [] };
+		wrapper.vm.update({ id: 2, shifts });
+
+		expect(wrapper.vm.value.update).toEqual([
+			{ id: 2, shifts, $__meta: { onlyIf: { facility: { _sha256: sha256Digest(1) } } } },
 		]);
 	});
 
@@ -588,7 +609,11 @@ describe('edit conflict base hashes', () => {
 		wrapper.vm.update({ id: 2, notes: 'Mine', $__meta: { onlyIf: { notes: { _sha256: sha256Digest('Notes') } } } });
 
 		expect(wrapper.vm.value.update).toEqual([
-			{ id: 2, notes: 'Mine', $__meta: { onlyIf: { notes: { _sha256: sha256Digest('Notes') } } } },
+			{
+				id: 2,
+				notes: 'Mine',
+				$__meta: { onlyIf: { notes: { _sha256: sha256Digest('Notes') }, facility: { _sha256: sha256Digest(1) } } },
+			},
 		]);
 	});
 

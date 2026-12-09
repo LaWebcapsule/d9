@@ -87,6 +87,7 @@ export function useItem(
 	// Conditions that replace the ones of the loaded values: for fields edited before the item was reloaded
 	// and for resolved conflicts
 	const onlyIfOverrides = ref<OnlyIf>({});
+	let latestItemRequestId = 0;
 	const hasEdits = computed(() => Object.keys(edits.value).length > 0);
 	const isNew = computed(() => primaryKey.value === '+');
 	const isBatch = computed(() => typeof primaryKey.value === 'string' && primaryKey.value.includes(','));
@@ -141,17 +142,23 @@ export function useItem(
 	};
 
 	async function getItem() {
+		// A response for an item that was shown before must not replace the current one and its conditions
+		const requestId = ++latestItemRequestId;
+
 		loading.value = true;
 		error.value = null;
 
 		try {
 			const response = await api.get(itemEndpoint.value, { params: unref(query) });
+			if (requestId !== latestItemRequestId) return;
+
 			keepConditionsOfEditedFields();
 			setItemValueToResponse(response);
 		} catch (err: any) {
+			if (requestId !== latestItemRequestId) return;
 			error.value = err;
 		} finally {
-			loading.value = false;
+			if (requestId === latestItemRequestId) loading.value = false;
 		}
 	}
 
@@ -214,7 +221,10 @@ export function useItem(
 	 */
 	function withRootOnlyIf(payload: Record<string, any>) {
 		if (isBatch.value || !loadedItem.value || !primaryKeyField.value) return payload;
-		if (!(primaryKeyField.value.field in loadedItem.value)) return payload;
+
+		// Eg. a singleton that doesn't exist yet, it's loaded with its default values
+		const loadedKey = loadedItem.value[primaryKeyField.value.field];
+		if (loadedKey === null || loadedKey === undefined) return payload;
 
 		const payloadWithOnlyIf = withOnlyIf(collection.value, loadedItem.value, {
 			...payload,
@@ -588,6 +598,9 @@ export function useItem(
 		conflicts.value = null;
 
 		if (isNew.value === true) {
+			// Responses of a request for the item shown before are ignored
+			latestItemRequestId++;
+
 			item.value = null;
 			loadedItem.value = null;
 		} else {

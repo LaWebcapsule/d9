@@ -19,7 +19,13 @@ import type {
 	MutationOptions,
 	PrimaryKey,
 } from '../types/index.js';
-import { META_KEY, detectConflicts, extractDeleteConditions, withoutUnavailable } from '../utils/conflicts.js';
+import {
+	META_KEY,
+	detectConflicts,
+	extractDeleteConditions,
+	isUnavailable,
+	withoutUnavailable,
+} from '../utils/conflicts.js';
 import { generateHash } from '../utils/generate-hash.js';
 import { ItemsService } from './items.js';
 
@@ -496,6 +502,12 @@ export class PayloadService {
 				});
 			}
 
+			// An item that is gone is reported, the parent can't point to it
+			if (isUnavailable(opts?.conflicts, relatedCollection, relatedPrimaryKey)) {
+				delete payload[relation.field];
+				continue;
+			}
+
 			// Overwrite the nested object with just the primary key, so the parent level can be saved correctly
 			payload[relation.field] = relatedPrimaryKey;
 		}
@@ -578,6 +590,12 @@ export class PayloadService {
 					mutationTracker: opts?.mutationTracker,
 					conflicts: opts?.conflicts,
 				});
+			}
+
+			// An item that is gone is reported, the parent can't point to it
+			if (isUnavailable(opts?.conflicts, relation.related_collection, relatedPrimaryKey)) {
+				delete payload[relation.field];
+				continue;
 			}
 
 			// Overwrite the nested object with just the primary key, so the parent level can be saved correctly

@@ -74,7 +74,7 @@
 									value="theirs"
 									:model-value="choices[index]"
 									:label="t('edit_conflicts.keep_theirs')"
-									@update:model-value="choices[index] = 'theirs'"
+									@update:model-value="setChoice(index, 'theirs')"
 								/>
 								<revisions-drawer-updates-change deleted :changes="changes[index]!" />
 							</div>
@@ -85,7 +85,7 @@
 									value="mine"
 									:model-value="choices[index]"
 									:label="t('edit_conflicts.keep_mine')"
-									@update:model-value="choices[index] = 'mine'"
+									@update:model-value="setChoice(index, 'mine')"
 								/>
 								<revisions-drawer-updates-change added :changes="changes[index]!" />
 							</div>
@@ -101,7 +101,7 @@
 import api from '@/api';
 import { useCollectionsStore } from '@/stores/collections';
 import { useFieldsStore } from '@/stores/fields';
-import { ConflictChoice, EditConflict, canReadAllItems, walkEdits } from '@/utils/edit-conflicts';
+import { ConflictChoice, EditConflict, canReadAllItems, getReferenceFields, walkEdits } from '@/utils/edit-conflicts';
 import { localizedFormatDistance } from '@/utils/localized-format-distance';
 import { userName } from '@/utils/user-name';
 import { User } from '@wbce-d9/types';
@@ -200,7 +200,12 @@ const groups = computed<Group[]>(() => {
 const resolvable = computed(() => groups.value.every((group) => group.kind !== 'item-unavailable'));
 
 function isRootItem(conflict: EditConflict) {
-	return conflict.collection === props.collection && String(conflict.key) === String(props.primaryKey);
+	if (conflict.collection !== props.collection) return false;
+
+	// A singleton that is gone
+	if (conflict.key === null) return true;
+
+	return String(conflict.key) === String(props.primaryKey);
 }
 
 function getGroupDescription(group: Group) {
@@ -210,6 +215,24 @@ function getGroupDescription(group: Group) {
 
 function setGroupChoice(group: Group, choice: ConflictChoice) {
 	for (const index of group.indexes) choices.value[index] = choice;
+}
+
+/**
+ * The collection and the item of a many-to-any reference are chosen together
+ */
+function setChoice(index: number, choice: ConflictChoice) {
+	const conflict = props.conflicts[index]!;
+	const reference = conflict.field ? getReferenceFields(conflict.collection, conflict.field) : null;
+
+	props.conflicts.forEach((other, otherIndex) => {
+		const isPartOfReference =
+			reference &&
+			other.collection === conflict.collection &&
+			String(other.key) === String(conflict.key) &&
+			(other.field === reference.collectionField || other.field === reference.itemField);
+
+		if (otherIndex === index || isPartOfReference) choices.value[otherIndex] = choice;
+	});
 }
 
 function getFieldName(conflict: EditConflict) {
@@ -225,6 +248,19 @@ function getMyValue(conflict: EditConflict) {
 	let value: unknown;
 
 	walkEdits(props.collection, props.edits, {
+		alterations(collection, alterations, parentField) {
+			if (collection !== conflict.collection || conflict.field !== parentField || !primaryKeyField) return;
+
+			// Only known for the lists of this item
+			if (!Object.values(props.edits).includes(alterations)) return;
+
+			// The changes keep the item linked to this item
+			const isEdited = (alterations['update'] ?? []).some(
+				(item: Record<string, any>) => String(item[primaryKeyField]) === String(conflict.key)
+			);
+
+			if (isEdited) value = props.primaryKey;
+		},
 		item(collection, item) {
 			if (collection !== conflict.collection || !primaryKeyField) return;
 			if (String(item[primaryKeyField]) === String(conflict.key) && conflict.field! in item)
@@ -259,7 +295,10 @@ async function loadLastChanges(conflicts: EditConflict[]) {
 	const loaded = await Promise.all(
 		uniqBy(conflicts, getItemId).map(async (conflict) => {
 			// The API doesn't tell whether an item is gone or only hidden from the user, the activity might
-			if (conflict.type === 'unavailable') return [getItemId(conflict), await getDeletion(conflict)] as const;
+			if (conflict.type === 'unavailable') {
+				const deletion = conflict.key === null ? {} : await getDeletion(conflict);
+				return [getItemId(conflict), deletion] as const;
+			}
 
 			const lastChange = await getLastChangeFromItem(conflict);
 

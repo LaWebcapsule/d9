@@ -542,6 +542,9 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 
 		const keys: PrimaryKey[] = [];
 
+		// Sent once the whole batch is saved: an item can be written before a later one reports a conflict
+		const actionEvents: ActionEventParams[] = [];
+
 		try {
 			await this.knex.transaction(async (trx) => {
 				const service = new ItemsService(this.collection, {
@@ -555,7 +558,12 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 
 				for (const item of data) {
 					if (!item[primaryKeyField]) throw new InvalidPayloadException(`Item in update misses primary key.`);
-					const combinedOpts = Object.assign({ autoPurgeCache: false }, opts, { conflicts });
+
+					const combinedOpts = Object.assign({ autoPurgeCache: false }, opts, {
+						conflicts,
+						bypassEmitAction: (params: ActionEventParams) => actionEvents.push(params),
+					});
+
 					keys.push(await service.updateOne(item[primaryKeyField]!, omit(item, primaryKeyField), combinedOpts));
 				}
 
@@ -563,6 +571,14 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 					throw new ConflictException(conflicts);
 				}
 			});
+
+			for (const actionEvent of actionEvents) {
+				if (opts.bypassEmitAction) {
+					opts.bypassEmitAction(actionEvent);
+				} else {
+					emitter.emitAction(actionEvent.event, actionEvent.meta, actionEvent.context);
+				}
+			}
 		} finally {
 			if (this.cache && env['CACHE_AUTO_PURGE'] && opts.autoPurgeCache !== false) {
 				await this.cache.clear();
@@ -1099,6 +1115,11 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 
 		if (record) {
 			return await this.updateOne(record[primaryKeyField], data, opts);
+		}
+
+		// The item the conditions are based on is gone, a new one would only contain the changes
+		if (extractOnlyIf(data).onlyIf) {
+			throw new ConflictException([{ collection: this.collection, key: null, action: 'update', type: 'unavailable' }]);
 		}
 
 		return await this.createOne(data, opts);

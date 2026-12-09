@@ -533,6 +533,38 @@ describe('Integration Tests', () => {
 						expect(spec.components?.schemas?.['UpdateMeta']).toHaveProperty('properties.onlyIf');
 					});
 
+					it('documents the response of creating one or multiple items', async () => {
+						const spec = await service.oas.generate();
+
+						const schema =
+							spec.paths[`/items/${collection.collection}`].post.responses['200'].content['application/json'].schema;
+
+						expect(schema.properties.data).toEqual({
+							oneOf: [
+								{ type: 'array', items: { $ref: '#/components/schemas/ItemsTestTable' } },
+								{ $ref: '#/components/schemas/ItemsTestTable' },
+							],
+						});
+					});
+
+					it('documents singletons as a single item', async () => {
+						const singletonService = new SpecificationService({
+							knex: db,
+							schema: { collections: { test_table: { singleton: true } } as any, relations: [] },
+							accountability: { role: 'admin', admin: true },
+						});
+
+						const spec = await singletonService.oas.generate();
+
+						const operation = spec.paths[`/items/${collection.collection}`].patch;
+
+						expect(operation.requestBody.content['application/json'].schema).toEqual(changes);
+
+						expect(operation.responses['200'].content['application/json'].schema.properties.data).toEqual({
+							$ref: '#/components/schemas/ItemsTestTable',
+						});
+					});
+
 					it('documents deleting items without a response body', async () => {
 						const spec = await service.oas.generate();
 

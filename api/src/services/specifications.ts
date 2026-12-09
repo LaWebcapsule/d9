@@ -8,6 +8,7 @@ import type {
 	PathItemObject,
 	ReferenceObject,
 	RequestBodyObject,
+	ResponseObject,
 	SchemaObject,
 	TagObject,
 } from 'openapi3-ts';
@@ -206,6 +207,8 @@ class OASSpecsService implements SpecificationSubService {
 				const listBase = cloneDeep(spec.paths['/items/{collection}']);
 				const detailBase = cloneDeep(spec.paths['/items/{collection}/{id}']);
 				const collection = tag['x-collection'];
+				// Singletons are read and updated as a single item on the list path
+				const isSingleton = !!this.schema.collections[collection]?.singleton;
 
 				for (const method of ['post', 'get', 'patch', 'delete']) {
 					const hasPermission =
@@ -224,8 +227,8 @@ class OASSpecsService implements SpecificationSubService {
 								description: listBase[method].description.replace('item', collection + ' item'),
 								tags: [tag.name],
 								operationId: `${this.getActionForMethod(method)}${tag.name}`,
-								requestBody: this.getItemsRequestBody(method, tag.name, 'list'),
-								data: { type: 'array', items: { $ref: `#/components/schemas/${tag.name}` } },
+								requestBody: this.getItemsRequestBody(method, tag.name, 'list', isSingleton),
+								data: this.getItemsResponseData(method, tag.name, isSingleton),
 							});
 						}
 
@@ -291,10 +294,30 @@ class OASSpecsService implements SpecificationSubService {
 		// Replaced instead of merged, as merging would combine the generic and the collection schemas
 		if (options.requestBody) operation.requestBody = options.requestBody;
 
+		const responseSchema = (operation.responses?.['200'] as ResponseObject | undefined)?.content?.['application/json']
+			?.schema as SchemaObject | undefined;
+
+		if (method !== 'delete' && responseSchema?.properties) responseSchema.properties['data'] = options.data;
+
 		return operation;
 	}
 
-	private getItemsRequestBody(method: string, tagName: string, path: 'list' | 'detail'): RequestBodyObject | undefined {
+	private getItemsResponseData(method: string, tagName: string, isSingleton: boolean): SchemaObject | ReferenceObject {
+		const item: ReferenceObject = { $ref: `#/components/schemas/${tagName}` };
+		const items: SchemaObject = { type: 'array', items: item };
+
+		if (isSingleton) return item;
+
+		// Creating a single item responds with that item
+		return method === 'post' ? { oneOf: [items, item] } : items;
+	}
+
+	private getItemsRequestBody(
+		method: string,
+		tagName: string,
+		path: 'list' | 'detail',
+		isSingleton = false
+	): RequestBodyObject | undefined {
 		const item: ReferenceObject = { $ref: `#/components/schemas/${tagName}` };
 
 		// Updates can contain conditions next to the changes
@@ -306,6 +329,8 @@ class OASSpecsService implements SpecificationSubService {
 
 		if (method === 'post' && path === 'list') {
 			schema = { oneOf: [{ type: 'array', items: item }, item] };
+		} else if (method === 'patch' && path === 'list' && isSingleton) {
+			schema = changes;
 		} else if (method === 'patch' && path === 'list') {
 			schema = {
 				oneOf: [

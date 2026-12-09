@@ -1,5 +1,6 @@
 type: object
 description: Information about an update that is not part of the item itself.
+additionalProperties: false
 properties:
   onlyIf:
     type: object
@@ -10,6 +11,7 @@ properties:
       type: object
       minProperties: 1
       maxProperties: 1
+      additionalProperties: false
       properties:
         _sha256:
           type: string

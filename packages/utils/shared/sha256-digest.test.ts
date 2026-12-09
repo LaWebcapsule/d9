@@ -14,6 +14,21 @@ describe('stableStringify', () => {
 	it('serializes dates as ISO strings', () => {
 		expect(stableStringify(new Date('2026-01-01T00:00:00.000Z'))).toBe('"2026-01-01T00:00:00.000Z"');
 	});
+
+	it('sorts integer-like keys like any other key', () => {
+		expect(stableStringify({ '2': 'b', '10': 'a', a: 1 })).toBe('{"10":"a","2":"b","a":1}');
+	});
+
+	it('keeps own __proto__ keys', () => {
+		expect(stableStringify(JSON.parse('{"__proto__":{"x":1}}'))).toBe('{"__proto__":{"x":1}}');
+		expect(stableStringify(JSON.parse('{"a":{"__proto__":1}}'))).toBe('{"a":{"__proto__":1}}');
+	});
+
+	it('serializes like JSON.stringify without keys to sort', () => {
+		for (const value of ['Straße "x"', 7, 1.5, -0, true, false, NaN, [1, 'a', null], {}]) {
+			expect(stableStringify(value)).toBe(JSON.stringify(value));
+		}
+	});
 });
 
 describe('sha256Digest', () => {
@@ -30,6 +45,10 @@ describe('sha256Digest', () => {
 		expect(sha256Digest('1')).not.toBe(sha256Digest(1));
 		expect(sha256Digest(null)).not.toBe(sha256Digest(''));
 		expect(sha256Digest([1, 2])).not.toBe(sha256Digest([2, 1]));
+	});
+
+	it('distinguishes objects with a __proto__ key from empty objects', () => {
+		expect(sha256Digest(JSON.parse('{"__proto__":{"x":1}}'))).not.toBe(sha256Digest({}));
 	});
 
 	it('treats null and undefined the same', () => {
