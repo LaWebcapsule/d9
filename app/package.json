@@ -140,7 +140,7 @@
 		"storybook": "8.6.19",
 		"tinymce": "8.10.1",
 		"vite": "catalog:",
-		"vue-i18n": "11.4.18",
+		"vue-i18n": "11.4.22",
 		"vuedraggable": "4.1.0",
 		"webpack": "5.104.1"
 	},
