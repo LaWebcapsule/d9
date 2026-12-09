@@ -660,6 +660,21 @@ describe('edit conflicts', () => {
 				expect((await db('comments').first()).article).toBeNull();
 			});
 
+			it('does not run update filters for removing an item that was changed in the meantime', async () => {
+				await db('comments').where({ id: 20 }).update({ text: 'Nice (changed)' });
+
+				const filter = vi.fn((payload: unknown) => payload);
+				emitter.onFilter('comments.items.update', filter);
+
+				try {
+					await conflictOf(service().updateOne(1, removeComment('Nice')));
+
+					expect(filter).not.toHaveBeenCalled();
+				} finally {
+					emitter.offFilter('comments.items.update', filter);
+				}
+			});
+
 			it('rejects removing an item that was changed in the meantime', async () => {
 				await db('comments').where({ id: 20 }).update({ text: 'Nice (changed)' });
 
@@ -725,6 +740,50 @@ describe('edit conflicts', () => {
 		}
 	});
 
+	it('reports the conflicts when a later write of the same save fails', async () => {
+		const error = await conflictOf(
+			service().updateOne(
+				1,
+				{
+					title: 'Mine',
+					// The primary key exists already, inserting it fails
+					translations: { create: [{ id: 10, body: 'Duplicate' }], update: [], delete: [] },
+					$__meta: { onlyIf: { title: { _eq: 'Changed by someone else' } } },
+				},
+				{ emitEvents: false }
+			)
+		);
+
+		expect(error.extensions['conflicts']).toMatchObject([{ collection: 'articles', key: 1, field: 'title' }]);
+		expect((await db('articles').first()).title).toBe('Title');
+	});
+
+	it('rejects conditions on fields a read hook removes', async () => {
+		const removeTitle = (items: unknown) => (items as Record<string, any>[]).map(({ title: _title, ...item }) => item);
+
+		emitter.onFilter('articles.items.read', removeTitle);
+
+		try {
+			await expect(
+				service().updateOne(1, { status: 'published', $__meta: { onlyIf: { title: { _eq: null } } } })
+			).rejects.toBeInstanceOf(ForbiddenException);
+
+			expect((await db('articles').first()).status).toBe('draft');
+		} finally {
+			emitter.offFilter('articles.items.read', removeTitle);
+		}
+	});
+
+	it('finds items by integer keys with leading zeros', async () => {
+		await service().updateOne(
+			'01',
+			{ title: 'Mine', $__meta: { onlyIf: { title: { _eq: 'Title' } } } },
+			{ emitEvents: false }
+		);
+
+		expect((await db('articles').first()).title).toBe('Mine');
+	});
+
 	it('does not link a nested many-to-one item that is gone', async () => {
 		await db('authors').where({ id: 5 }).delete();
 
@@ -755,6 +814,22 @@ describe('edit conflicts', () => {
 			]);
 
 			expect(await db('articles')).toHaveLength(0);
+		});
+
+		it('reports a singleton the user cannot read like one that is gone', async () => {
+			await db('articles').insert({ id: 3, title: 'Hidden', status: 'draft' });
+
+			const reader = editorService([
+				permission('articles', 'read', ['*'], { status: { _eq: 'published' } }),
+				permission('articles', 'update'),
+			]);
+
+			const error = await conflictOf(reader.upsertSingleton({ title: 'Mine', $__meta: { onlyIf: {} } }));
+
+			// Neither whether it exists nor its primary key
+			expect(error.extensions['conflicts']).toEqual([
+				{ collection: 'articles', key: null, action: 'update', type: 'unavailable' },
+			]);
 		});
 
 		it('creates a singleton that does not exist without conditions', async () => {

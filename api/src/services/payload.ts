@@ -19,13 +19,7 @@ import type {
 	MutationOptions,
 	PrimaryKey,
 } from '../types/index.js';
-import {
-	META_KEY,
-	detectConflicts,
-	extractDeleteConditions,
-	isUnavailable,
-	withoutUnavailable,
-} from '../utils/conflicts.js';
+import { META_KEY, detectConflicts, extractDeleteConditions, isUnavailable } from '../utils/conflicts.js';
 import { generateHash } from '../utils/generate-hash.js';
 import { ItemsService } from './items.js';
 
@@ -887,7 +881,10 @@ export class PayloadService {
 						if (conflicts.length > 0) {
 							if (!opts?.conflicts) throw new ConflictException(conflicts);
 							opts.conflicts.push(...conflicts);
-							keys = withoutUnavailable(keys, conflicts);
+
+							// The mutation that started the tree reports the conflicts and rolls back: nothing to unlink, and
+							// update filters (eg. Flows) shouldn't run for it
+							keys = [];
 						}
 
 						if (keys.length > 0) {

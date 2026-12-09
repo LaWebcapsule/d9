@@ -19,12 +19,13 @@ import type {
 	MutationOptions,
 	PrimaryKey,
 } from '../types/index.js';
-import type { ItemConditions } from '../utils/conflicts.js';
+import type { Conflict, ItemConditions } from '../utils/conflicts.js';
 import {
 	META_KEY,
 	detectConflicts,
 	extractOnlyIf,
 	validateConditionFields,
+	withConflictsFirst,
 	withoutUnavailable,
 } from '../utils/conflicts.js';
 import getASTFromQuery from '../utils/get-ast-from-query.js';
@@ -143,7 +144,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		// changes in the DB if any of the parts contained within throws an error. This also means
 		// that any errors thrown in any nested relational changes will bubble up and cancel the whole
 		// update tree
-		const primaryKey: PrimaryKey = await this.knex.transaction(async (trx) => {
+		const transaction = this.knex.transaction<PrimaryKey>(async (trx) => {
 			// We're creating new services instances so they can use the transaction as their Knex interface
 			const payloadService = new PayloadService(this.collection, {
 				accountability: this.accountability,
@@ -296,6 +297,10 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			}
 
 			return primaryKey;
+		});
+
+		const primaryKey = await transaction.catch((error) => {
+			throw withConflictsFirst(error, opts.conflicts ? [] : conflicts);
 		});
 
 		if (opts.emitEvents !== false) {
@@ -552,16 +557,16 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		// Sent once the whole batch is saved: an item can be written before a later one reports a conflict
 		const actionEvents: ActionEventParams[] = [];
 
+		// Report the conflicts of all items together
+		const conflicts = opts.conflicts ?? [];
+
 		try {
-			await this.knex.transaction(async (trx) => {
+			const transaction = this.knex.transaction(async (trx) => {
 				const service = new ItemsService(this.collection, {
 					accountability: this.accountability,
 					knex: trx,
 					schema: this.schema,
 				});
-
-				// Report the conflicts of all items together
-				const conflicts = opts.conflicts ?? [];
 
 				for (const item of data) {
 					if (!item[primaryKeyField]) throw new InvalidPayloadException(`Item in update misses primary key.`);
@@ -577,6 +582,10 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				if (!opts.conflicts && conflicts.length > 0) {
 					throw new ConflictException(conflicts);
 				}
+			});
+
+			await transaction.catch((error) => {
+				throw withConflictsFirst(error, opts.conflicts ? [] : conflicts);
 			});
 
 			for (const actionEvent of actionEvents) {
@@ -671,7 +680,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			throw opts.preMutationException;
 		}
 
-		await this.knex.transaction(async (trx) => {
+		const transaction = this.knex.transaction(async (trx) => {
 			const payloadService = new PayloadService(this.collection, {
 				accountability: this.accountability,
 				knex: trx,
@@ -813,6 +822,10 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			if (!opts.conflicts && conflicts.length > 0) {
 				throw new ConflictException(conflicts);
 			}
+		});
+
+		await transaction.catch((error) => {
+			throw withConflictsFirst(error, opts.conflicts ? [] : conflicts);
 		});
 
 		// None of the items are available, the conflicts are reported by the mutation that started the tree
@@ -1141,7 +1154,22 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		const record = await this.knex.select(primaryKeyField).from(this.collection).limit(1).first();
 
 		if (record) {
-			return await this.updateOne(record[primaryKeyField], data, opts);
+			try {
+				return await this.updateOne(record[primaryKeyField], data, opts);
+			} catch (error) {
+				if (!(error instanceof ConflictException)) throw error;
+
+				// A singleton the user can't read is reported like one that is gone, without its primary key
+				const conflicts = (error.extensions['conflicts'] as Conflict[]).map((conflict) =>
+					conflict.type === 'unavailable' &&
+					conflict.collection === this.collection &&
+					String(conflict.key) === String(record[primaryKeyField])
+						? { ...conflict, key: null }
+						: conflict
+				);
+
+				throw new ConflictException(conflicts);
+			}
 		}
 
 		const { onlyIf } = extractOnlyIf(data);

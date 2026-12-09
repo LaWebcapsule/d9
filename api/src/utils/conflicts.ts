@@ -4,6 +4,7 @@ import Joi from 'joi';
 import type { Knex } from 'knex';
 import { uniq } from 'lodash-es';
 import { webcrypto } from 'node:crypto';
+import { ConflictException } from '../exceptions/conflict.js';
 import { ForbiddenException } from '../exceptions/forbidden.js';
 import { InvalidPayloadException } from '../exceptions/invalid-payload.js';
 import { ItemsService } from '../services/items.js';
@@ -165,14 +166,28 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 		{ forUpdate: true, stripNonRequested: false, ...(emitEvents !== undefined && { emitEvents }) }
 	);
 
+	// Integer keys like "01" find the row with the key 1
+	const isIntegerKey = ['integer', 'bigInteger'].includes(
+		schema.collections[collection]!.fields[primaryKeyField]!.type
+	);
+
+	// Without leading zeros, as numbers could lose the precision of big integers
+	const normalizeKey = (key: unknown) => (isIntegerKey ? String(key).replace(/^(-?)0+(?=\d)/, '$1') : String(key));
+	const isSameKey = (a: unknown, b: unknown) => normalizeKey(a) === normalizeKey(b);
+
 	const conflicts: Conflict[] = [];
 
 	for (const { key, onlyIf } of items) {
-		const row = rows.find((row) => String(row[primaryKeyField]) === String(key));
+		const row = rows.find((row) => isSameKey(row[primaryKeyField], key));
 
 		if (!row) {
 			conflicts.push({ collection, key, action, type: 'unavailable' });
 			continue;
+		}
+
+		// Eg. removed by a read hook: the condition can't be checked, a missing value would be compared as `null`
+		if (Object.keys(onlyIf).some((field) => !Object.hasOwn(row, field))) {
+			throw new ForbiddenException();
 		}
 
 		for (const field of await getUnmetConditions(row, onlyIf)) {
@@ -192,6 +207,15 @@ export function withoutUnavailable(keys: PrimaryKey[], conflicts: Conflict[]): P
 	);
 
 	return keys.filter((key) => !unavailable.has(String(key)));
+}
+
+/**
+ * A save with conflicts is rolled back whatever else fails afterwards, eg. a write that violates a constraint
+ * because of what someone else changed. The conflicts are what the client can resolve.
+ */
+export function withConflictsFirst(error: unknown, conflicts: Conflict[]): unknown {
+	if (conflicts.length === 0 || error instanceof ConflictException) return error;
+	return new ConflictException(conflicts);
 }
 
 /**

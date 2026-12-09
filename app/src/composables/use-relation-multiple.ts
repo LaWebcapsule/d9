@@ -459,10 +459,14 @@ export function useRelationMultiple(
 
 		if (relation.value.sortField) fields.add(relation.value.sortField);
 
-		// The base of the condition on the link to the item, see `withConditions`
 		// The base of the condition on the link to this item, see `withConditions`. Kept out of the displayed items
-		// if the list doesn't show it: a link in an item tells that it was newly added to the list.
-		const loadParentKeys = detectConflicts && !fields.has(reverseJunctionField);
+		// if the list doesn't show it or fields of the linked item: a link in an item tells that it was newly added
+		// to the list.
+		const isDisplayed = [...fields].some(
+			(field) => field === reverseJunctionField || field.startsWith(`${reverseJunctionField}.`)
+		);
+
+		const loadParentKeys = detectConflicts && !isDisplayed;
 		if (loadParentKeys) fields.add(reverseJunctionField);
 
 		try {

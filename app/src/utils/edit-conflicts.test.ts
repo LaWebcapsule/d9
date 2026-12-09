@@ -202,6 +202,20 @@ describe('withOnlyIf', () => {
 		});
 	});
 
+	test('checks that an existing item still exists when only its nested items were changed', () => {
+		const translations = { create: [{ body: 'New' }], update: [], delete: [] };
+
+		expect(withOnlyIf('articles', original, { id: 1, translations })).toEqual({
+			id: 1,
+			translations,
+			$__meta: { onlyIf: {} },
+		});
+
+		// Not for new items, and not for a reference to an item without changes
+		expect(withOnlyIf('articles', {}, { translations })).toEqual({ translations });
+		expect(withOnlyIf('articles', original, { id: 1 })).toEqual({ id: 1 });
+	});
+
 	test('drops conditions of fields that are not edited anymore, and an empty meta key', () => {
 		const edits = { id: 1, $__meta: { onlyIf: { title: { _sha256: sha256Digest('First') } } } };
 

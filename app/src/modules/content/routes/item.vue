@@ -558,15 +558,22 @@ async function saveAndStay() {
 
 async function resolveConflictsAndContinue(choices: ConflictChoice[]) {
 	try {
-		await resolveConflicts(choices);
+		const savedItem: Record<string, any> | null | undefined = await resolveConflicts(choices);
 
-		// Conflicts are only reported for existing items
+		// The same as after saving directly. A new item can have conflicts too, in the existing items edited in it.
 		if (lastSave === 'quit') {
 			if (props.singleton === false) router.push(`/content/${props.collection}`);
 		} else if (lastSave === 'add-new') {
-			router.push(`/content/${props.collection}/+`);
+			if (isNew.value === true) refresh();
+			else router.push(`/content/${props.collection}/+`);
 		} else {
 			revisionsDrawerDetailRef.value?.refresh?.();
+
+			const newPrimaryKey = savedItem?.[primaryKeyField.value!.field];
+
+			if (props.primaryKey === '+' && newPrimaryKey !== undefined && newPrimaryKey !== null) {
+				router.replace(`/content/${props.collection}/${encodeURIComponent(newPrimaryKey)}`);
+			}
 		}
 	} catch {
 		// Save shows unexpected error dialog, or the conflicts again when there are new ones

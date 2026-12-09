@@ -373,11 +373,12 @@ Each condition has one of these operators:
 }
 ```
 
-System fields like `date_updated` can be checked too, for example to make sure nothing in the item changed since it was
-loaded. An empty `onlyIf: {}` only checks that the item still exists, for example when only nested items are changed.
-Conditions on fields you're not allowed to read, or that don't exist, are rejected with `403`. Conditions on alias
-fields, and concealed or hashed fields are rejected with `400`, as these fields can't be compared. Admins get a `400`
-for fields that don't exist too.
+System fields like `date_updated` can be checked too, for example to make sure none of the item's own fields changed
+since it was loaded. It doesn't change when only nested items, like translations, are changed, so add conditions to the
+nested items you need to protect. An empty `onlyIf: {}` only checks that the item still exists, for example when only
+nested items are changed. Conditions on fields you're not allowed to read, or that don't exist, are rejected with `403`.
+Conditions on alias fields, and concealed or hashed fields are rejected with `400`, as these fields can't be compared.
+Admins get a `400` for fields that don't exist too.
 
 `$__meta.onlyIf` also works in nested items, for example in the `update` items of a translations field or a nested
 many-to-one item. To check items before deleting them, pass an object of the primary key and `$__meta` instead of the
@@ -453,6 +454,11 @@ condition are not checked. Without conditions, the last update wins.
 
 `$__meta` of the item itself is removed before filter hooks run. The `$__meta` of nested items and nested changes is
 still part of the payload that hooks and Flows receive.
+
+- The conditions are compared with the values as read hooks return them. Changes a read hook hides, for example by
+  returning the same value for different stored values, can't be detected.
+- Filter hooks run before the conditions are checked. What they do outside of the update itself, like writing to other
+  tables or calling other services, isn't undone when the API responds with `409`.
 
 :::
 

@@ -162,7 +162,14 @@ export function withOnlyIf(collection: string, original: Record<string, any>, ed
 
 	const onlyIf: OnlyIf = pick({ ...getOnlyIf(collection, original, fields), ...(meta?.onlyIf ?? {}) }, fields);
 
-	return Object.keys(onlyIf).length > 0 ? { ...values, [META_KEY]: { onlyIf } } : values;
+	// Changes to an existing item always check that it still exists, also without conditions on its own fields (eg.
+	// when only its nested items were changed). Otherwise the API would create an item that is gone again.
+	// A reference to an item without changes (only its primary key) isn't an update of it.
+	const primaryKeyField = useFieldsStore().getPrimaryKeyFieldForCollection(collection)?.field;
+	const isExisting = !!primaryKeyField && original[primaryKeyField] !== undefined && original[primaryKeyField] !== null;
+	const hasChanges = fields.some((field) => field !== primaryKeyField);
+
+	return Object.keys(onlyIf).length > 0 || (isExisting && hasChanges) ? { ...values, [META_KEY]: { onlyIf } } : values;
 }
 
 /**

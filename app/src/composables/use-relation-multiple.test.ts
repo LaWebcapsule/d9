@@ -104,7 +104,7 @@ const workerData: Record<string, any>[] = [
 
 // eslint-disable-next-line vue/one-component-per-file
 const TestComponent = defineComponent({
-	props: ['value', 'relation', 'id'], // eslint-disable-line vue/require-prop-types
+	props: ['value', 'relation', 'id', 'fields'], // eslint-disable-line vue/require-prop-types
 	emits: ['update:value'],
 	setup(props) {
 		const valueRef = ref(props.value);
@@ -114,7 +114,7 @@ const TestComponent = defineComponent({
 			const q: RelationQueryMultiple = {
 				limit: 15,
 				page: 1,
-				fields: ['id'],
+				fields: props.fields ?? ['id'],
 			};
 
 			return q;
@@ -594,6 +594,17 @@ describe('edit conflict base hashes', () => {
 				$__meta: { onlyIf: { name: { _sha256: sha256Digest('test2') }, facility: { _sha256: sha256Digest(1) } } },
 			},
 		]);
+	});
+
+	test('keeps the linked item in the displayed items when the list shows its fields', async () => {
+		const wrapper = mount(TestComponent, {
+			props: { relation: relationO2M, value: [], id: 1, fields: ['id', 'facility.name'] },
+			global: detectConflicts,
+		});
+
+		await flushPromises();
+
+		expect(wrapper.vm.displayItems[1]).toHaveProperty('facility');
 	});
 
 	test('stages the removal of a loaded item that was edited', async () => {
