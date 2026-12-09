@@ -376,6 +376,7 @@ unpaused
 unselectable
 upscaled
 userbase
+UTF-16
 uuid
 UUID
 UUIDs

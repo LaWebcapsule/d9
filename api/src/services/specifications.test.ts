@@ -366,10 +366,12 @@ describe('Integration Tests', () => {
 							    "type": "object",
 							  },
 							  "UpdateMeta": {
+							    "additionalProperties": false,
 							    "description": "Information about an update that is not part of the item itself.",
 							    "properties": {
 							      "onlyIf": {
 							        "additionalProperties": {
+							          "additionalProperties": false,
 							          "maxProperties": 1,
 							          "minProperties": 1,
 							          "properties": {
