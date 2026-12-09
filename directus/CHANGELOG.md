@@ -1,5 +1,50 @@
 # directus9
 
+## 12.0.31
+
+### Patch Changes
+
+- Updated dependencies
+  [[`7373554`](https://github.com/LaWebcapsule/d9/commit/737355468b41a1835a22cae77d0993926e15f117)]:
+  - @wbce-d9/api@12.9.3
+
+## 12.0.30
+
+### Patch Changes
+
+- Updated dependencies [[`eab2e32`](https://github.com/LaWebcapsule/d9/commit/eab2e326c6c27b87955b02d491f384545416c3db),
+  [`dc3b3cb`](https://github.com/LaWebcapsule/d9/commit/dc3b3cb4f4f08034a9005e2935f5e2be44981f6a),
+  [`b410b6f`](https://github.com/LaWebcapsule/d9/commit/b410b6fbe8348d9134a10dd93e74306e541e0026),
+  [`720d4b8`](https://github.com/LaWebcapsule/d9/commit/720d4b8900134ea389c9e69583e116ab43af40ad),
+  [`bcbd0c6`](https://github.com/LaWebcapsule/d9/commit/bcbd0c69dce22447b454b081bf3d43821edf0431),
+  [`2217501`](https://github.com/LaWebcapsule/d9/commit/221750104acb8a4a2fcd265a13271031f0d7a50a)]:
+  - @wbce-d9/api@12.9.2
+
+## 12.0.29
+
+### Patch Changes
+
+- Updated dependencies
+  [[`fbeda59`](https://github.com/LaWebcapsule/d9/commit/fbeda5945c22705c3d93719716881b55103ee3bf)]:
+  - @wbce-d9/api@12.9.1
+
+## 12.0.28
+
+### Patch Changes
+
+- Updated dependencies [[`de68b0b`](https://github.com/LaWebcapsule/d9/commit/de68b0bd2e140ddd90725c9572172bbd3dc85aae),
+  [`88a884a`](https://github.com/LaWebcapsule/d9/commit/88a884a7cad780a01799ff8e3ee5382b26372145),
+  [`15eddbc`](https://github.com/LaWebcapsule/d9/commit/15eddbc2b95a820449900b9187d3333b85058173),
+  [`23aa126`](https://github.com/LaWebcapsule/d9/commit/23aa12647137e25e52842eedf5ce2c503186bd49),
+  [`009767d`](https://github.com/LaWebcapsule/d9/commit/009767d2fe77aafb8ae8c0b1136f20387ca291db),
+  [`36cf983`](https://github.com/LaWebcapsule/d9/commit/36cf983e698ff779529bc9f108c4317ed36175cf),
+  [`f9e231f`](https://github.com/LaWebcapsule/d9/commit/f9e231fcd52aeda8a7662499efda974cc030d127),
+  [`8575634`](https://github.com/LaWebcapsule/d9/commit/8575634f4e39b4d6f46e94d7550ae4e25454ba27),
+  [`4cc2339`](https://github.com/LaWebcapsule/d9/commit/4cc23396651328e794a8fe80bc10326cc52d3c36),
+  [`bf742a9`](https://github.com/LaWebcapsule/d9/commit/bf742a941a7f35372346e5811a024a9a0594861c),
+  [`de0b57b`](https://github.com/LaWebcapsule/d9/commit/de0b57b5202996b601730b3e48358666afefec1a)]:
+  - @wbce-d9/api@12.9.0
+
 ## 12.0.27
 
 ### Patch Changes
