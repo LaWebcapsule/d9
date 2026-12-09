@@ -42,7 +42,7 @@ export type DeleteOptions = MutationOptions & {
 	 * Conditions the current values of items have to meet for them to be deleted. Items with conditions that
 	 * don't exist anymore, or can't be read, are reported as a conflict, even when they aren't part of the keys.
 	 */
-	conditions?: ItemConditions[] | undefined;
+	deleteConditions?: ItemConditions[] | undefined;
 };
 
 export type MutationTracker = {
@@ -898,7 +898,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		validateKeys(this.schema, this.collection, primaryKeyField, keys);
 
 		// Items with conditions that the query doesn't find anymore are reported
-		return keys.length || opts?.conditions?.length ? await this.deleteMany(keys, opts) : [];
+		return keys.length || opts?.deleteConditions?.length ? await this.deleteMany(keys, opts) : [];
 	}
 
 	/**
@@ -927,7 +927,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		const primaryKeyField = this.schema.collections[this.collection]!.primary;
 		validateKeys(this.schema, this.collection, primaryKeyField, keys);
 
-		const conditionalItems = opts.conditions ?? [];
+		const conditionalItems = opts.deleteConditions ?? [];
 
 		validateKeys(
 			this.schema,

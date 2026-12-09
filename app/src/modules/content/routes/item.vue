@@ -186,6 +186,7 @@
 			:saving="saving"
 			@resolve="resolveConflictsAndContinue"
 			@cancel="conflicts = null"
+			@create-new="createFromEdits"
 		/>
 
 		<v-dialog v-model="confirmLeave" @esc="confirmLeave = false">
@@ -312,6 +313,7 @@ const {
 	validationErrors,
 	conflicts,
 	resolveConflicts,
+	getEditsAsNewItem,
 } = useItem(collection, primaryKey, {}, { detectConflicts: true });
 
 const { templateData, loading: templateDataLoading } = useTemplateData(collectionInfo, primaryKey);
@@ -569,6 +571,30 @@ async function resolveConflictsAndContinue(choices: ConflictChoice[]) {
 	} catch {
 		// Save shows unexpected error dialog, or the conflicts again when there are new ones
 	}
+}
+
+/**
+ * The item is gone: open the form for a new item with the edits, nothing is saved until the user saves it
+ */
+async function createFromEdits() {
+	const values = getEditsAsNewItem();
+
+	conflicts.value = null;
+
+	// A singleton is created again when it's saved and doesn't exist
+	if (props.singleton) {
+		edits.value = values;
+		refresh();
+		return;
+	}
+
+	// The edits move to the new item, leaving the page doesn't need a confirmation
+	const previousEdits = edits.value;
+	edits.value = {};
+
+	const failure = await router.push(`/content/${props.collection}/+`);
+
+	edits.value = failure ? previousEdits : values;
 }
 
 async function saveAndAddNew() {

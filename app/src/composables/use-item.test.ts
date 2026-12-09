@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { computed, ref } from 'vue';
 
 import { useFieldsStore } from '@/stores/fields';
+import { useUserStore } from '@/stores/user';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { sha256Digest } from '@wbce-d9/utils';
 import { flushPromises } from '@vue/test-utils';
@@ -296,6 +297,18 @@ describe('Edit conflicts', () => {
 		});
 	});
 
+	test('checks that the item still exists when none of its own fields were changed', async () => {
+		vi.mocked(api.patch).mockResolvedValue({ data: { data: { id: 1, title: 'Title', status: 'draft' } } });
+
+		const { edits, save } = await setup();
+
+		const translations = { create: [], update: [{ id: 10, body: 'Mine' }], delete: [] };
+		edits.value = { translations };
+		await save();
+
+		expect(api.patch).toHaveBeenCalledWith('/items/test/1', { translations, $__meta: { onlyIf: {} } });
+	});
+
 	test('does not send conditions from pages that do not show conflicts', async () => {
 		vi.mocked(api.patch).mockResolvedValue({ data: { data: { id: 1, title: 'Mine', status: 'draft' } } });
 
@@ -408,35 +421,21 @@ describe('Edit conflicts', () => {
 
 		const { edits, saveAsCopy } = await setup();
 
-		edits.value = {
-			title: 'Mine',
-			meta: { $__meta: { onlyIf: { a: 'hash' } }, nested: true },
-			list: { create: [], update: [], delete: [1, { id: 2, $__meta: { onlyIf: {} } }] },
-		};
+		edits.value = { title: 'Mine', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } };
 
 		await saveAsCopy();
 
-		expect(api.post).toHaveBeenCalledWith('/items/test', {
-			title: 'Mine',
-			status: 'draft',
-			meta: { nested: true },
-			list: { create: [], update: [], delete: [1, 2] },
-		});
+		expect(api.post).toHaveBeenCalledWith('/items/test', { title: 'Mine', status: 'draft' });
 	});
 
-	test('copies the loaded values when the item was deleted in the meantime', async () => {
-		vi.mocked(api.post).mockResolvedValue({ data: { data: { id: 2 } } });
+	test('gives the loaded values with the edits for a new item, without the primary key', async () => {
+		useUserStore().currentUser = { role: { id: 'admin', admin_access: true } } as any;
 
-		const { edits, saveAsCopy, saving } = await setup();
+		const { edits, getEditsAsNewItem } = await setup();
 
-		vi.mocked(api.get).mockRejectedValue({ response: { status: 403 } });
-		edits.value = { title: 'Mine' };
+		edits.value = { title: 'Mine', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } };
 
-		await expect(saveAsCopy()).resolves.toBe(2);
-
-		expect(api.post).toHaveBeenCalledWith('/items/test', { title: 'Mine', status: 'draft' });
-		expect(saving.value).toBe(false);
-		expect(unexpectedError).not.toHaveBeenCalled();
+		expect(getEditsAsNewItem()).toEqual({ title: 'Mine', status: 'draft' });
 	});
 
 	test('stops saving and shows the error when the item to copy cannot be read', async () => {

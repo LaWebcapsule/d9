@@ -2,7 +2,14 @@ import api from '@/api';
 import { RelationM2A } from '@/composables/use-relation-m2a';
 import { RelationM2M } from '@/composables/use-relation-m2m';
 import { RelationO2M } from '@/composables/use-relation-o2m';
-import { META_KEY, getDeleteKey, useDetectConflicts, withDeleteConditions, withOnlyIf } from '@/utils/edit-conflicts';
+import {
+	META_KEY,
+	getDeleteKey,
+	registerLoadedList,
+	useDetectConflicts,
+	withDeleteConditions,
+	withOnlyIf,
+} from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { Filter, Item } from '@wbce-d9/types';
 import { getEndpoint, toArray } from '@wbce-d9/utils';
@@ -44,6 +51,18 @@ export function useRelationMultiple(
 	const existingItemCount = ref(0);
 
 	const { cleanItem, getPage, isLocalItem, getItemEdits, isEmpty } = useUtil();
+
+	// When the item is gone, a new item can be created from what the list showed
+	registerLoadedList(() => {
+		const info = relation.value;
+		const parentRelation = info?.type === 'o2m' ? info.relation : info?.junction;
+		const parentCollection = parentRelation?.related_collection;
+		const field = parentRelation?.meta?.one_field;
+
+		if (!parentCollection || !field) return null;
+
+		return { collection: parentCollection, key: itemId.value, field, items: fetchedItems.value };
+	});
 
 	const _value = computed<ChangesItem>({
 		get() {

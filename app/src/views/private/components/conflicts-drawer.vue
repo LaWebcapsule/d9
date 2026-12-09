@@ -28,9 +28,15 @@
 					<span v-if="group.changedBy" class="changed-by">{{ group.changedBy }}</span>
 				</div>
 
-				<v-notice v-if="group.kind === 'item-unavailable'" type="danger">
-					{{ t(group.deleted ? 'edit_conflicts.item_deleted' : 'edit_conflicts.item_unavailable') }}
-				</v-notice>
+				<template v-if="group.kind === 'item-unavailable'">
+					<v-notice type="danger">
+						{{ t(group.deleted ? 'edit_conflicts.item_deleted' : 'edit_conflicts.item_unavailable') }}
+					</v-notice>
+
+					<v-button class="create-new" secondary @click="$emit('create-new')">
+						{{ t('edit_conflicts.create_new') }}
+					</v-button>
+				</template>
 
 				<p v-else-if="group.kind === 'delete-unavailable'">
 					{{ t(group.deleted ? 'edit_conflicts.delete_deleted' : 'edit_conflicts.delete_unavailable') }}
@@ -122,6 +128,7 @@ const props = withDefaults(defineProps<Props>(), {
 defineEmits<{
 	(e: 'resolve', choices: ConflictChoice[]): void;
 	(e: 'cancel'): void;
+	(e: 'create-new'): void;
 }>();
 
 const { t } = useI18n();
@@ -426,6 +433,10 @@ async function loadUsers(userIds: (string | undefined)[]) {
 
 .changed-by {
 	color: var(--foreground-subdued);
+}
+
+.create-new {
+	margin-top: 12px;
 }
 
 .choices {

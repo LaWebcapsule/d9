@@ -2,9 +2,10 @@ import { useFieldsStore } from '@/stores/fields';
 import { usePermissionsStore } from '@/stores/permissions';
 import { useRelationsStore } from '@/stores/relations';
 import { useUserStore } from '@/stores/user';
-import { sha256Digest } from '@wbce-d9/utils';
+import type { Relation } from '@wbce-d9/types';
+import { getRelationType, sha256Digest } from '@wbce-d9/utils';
 import { cloneDeep, isPlainObject, pick } from 'lodash';
-import { InjectionKey, getCurrentInstance, inject, provide } from 'vue';
+import { InjectionKey, getCurrentInstance, inject, onBeforeUnmount, provide } from 'vue';
 
 /**
  * Reserved key for information about a change that is not part of the item itself, currently only `onlyIf`
@@ -14,11 +15,30 @@ export const META_KEY = '$__meta';
 export const DETECT_CONFLICTS: InjectionKey<boolean> = Symbol('detect-conflicts');
 
 /**
+ * The related items a list interface loaded for the field of an item
+ */
+export type LoadedList = { collection: string; key: string | number; field: string; items: Record<string, any>[] };
+
+/**
+ * The lists of related items shown on the page, so a new item can be created from them when the item is gone
+ */
+export type LoadedLists = Set<() => LoadedList | null>;
+
+const LOADED_LISTS: InjectionKey<LoadedLists> = Symbol('loaded-lists');
+
+/**
  * Let the relational interfaces and item drawers below the current component add the conditions for detecting
  * conflicting changes to their edits. Only for pages that show the reported conflicts.
  */
-export function provideDetectConflicts(detectConflicts: boolean) {
-	if (getCurrentInstance()) provide(DETECT_CONFLICTS, detectConflicts);
+export function provideDetectConflicts(detectConflicts: boolean): LoadedLists {
+	const loadedLists: LoadedLists = new Set();
+
+	if (getCurrentInstance()) {
+		provide(DETECT_CONFLICTS, detectConflicts);
+		if (detectConflicts) provide(LOADED_LISTS, loadedLists);
+	}
+
+	return loadedLists;
 }
 
 /**
@@ -27,6 +47,37 @@ export function provideDetectConflicts(detectConflicts: boolean) {
  */
 export function useDetectConflicts(): boolean {
 	return getCurrentInstance() ? inject(DETECT_CONFLICTS, false) : false;
+}
+
+/**
+ * Tell the page which related items a list interface loaded, as long as the interface is shown
+ */
+export function registerLoadedList(getList: () => LoadedList | null) {
+	if (!getCurrentInstance()) return;
+
+	const loadedLists = inject(LOADED_LISTS, null);
+	if (!loadedLists) return;
+
+	loadedLists.add(getList);
+	onBeforeUnmount(() => loadedLists.delete(getList));
+}
+
+/**
+ * The loaded related items of an item, by field
+ */
+export function getLoadedLists(
+	loadedLists: LoadedLists,
+	collection: string,
+	key: string | number
+): Record<string, Record<string, any>[]> {
+	const result: Record<string, Record<string, any>[]> = {};
+
+	for (const getList of loadedLists) {
+		const list = getList();
+		if (list?.collection === collection && String(list.key) === String(key)) result[list.field] = list.items;
+	}
+
+	return result;
 }
 
 /**
@@ -74,15 +125,31 @@ export function getOnlyIf(collection: string, original: Record<string, any>, fie
 		const fieldInfo = fieldsStore.getField(collection, field);
 		if (!fieldInfo || fieldInfo.type === 'alias') continue;
 
+		// The API doesn't return these values as they are stored, and rejects conditions on them
+		if (fieldInfo.meta?.special?.some((special) => UNCHECKED_SPECIALS.includes(special))) continue;
+
 		// A related item the user isn't allowed to read is loaded as `null`, like an empty relation. Its hash
 		// would never match the stored foreign key.
 		if (original[field] === null && !canReadAllRelatedItems(collection, field, original)) continue;
 
-		onlyIf[field] = { _sha256: sha256Digest(getStoredValue(collection, field, original[field])) };
+		const value = getStoredValue(collection, field, original);
+		if (value === UNKNOWN) continue;
+
+		onlyIf[field] = { _sha256: sha256Digest(value) };
 	}
 
 	return onlyIf;
 }
+
+/**
+ * Fields that the API never returns as they are stored, same as on the API side
+ */
+const UNCHECKED_SPECIALS = ['conceal', 'hash'];
+
+/**
+ * The stored value of a field can't be told from what was loaded
+ */
+const UNKNOWN = Symbol('unknown');
 
 /**
  * Add the conditions for the edited fields of an item, with the digests of the values the edits are based on.
@@ -97,18 +164,32 @@ export function withOnlyIf(collection: string, original: Record<string, any>, ed
 	return Object.keys(onlyIf).length > 0 ? { ...values, [META_KEY]: { onlyIf } } : values;
 }
 
-function canReadAllRelatedItems(collection: string, field: string, item: Record<string, any>) {
+/**
+ * The collection of the item a many-to-one or many-to-any field points to
+ */
+function getRelatedCollection(relation: Relation, item: Record<string, any>): string | null {
+	if (relation.related_collection) return relation.related_collection;
+
+	return relation.meta?.one_collection_field ? item[relation.meta.one_collection_field] ?? null : null;
+}
+
+/**
+ * The many-to-one or many-to-any relation of a field, if it is one
+ */
+function getManyToOneRelation(collection: string, field: string) {
 	const relation = useRelationsStore().getRelationForField(collection, field);
+	if (!relation) return null;
 
-	if (relation?.collection !== collection || relation.field !== field) return true;
+	const type = getRelationType({ relation, collection, field });
 
-	const relatedCollection =
-		relation.related_collection ??
-		(relation.meta?.one_collection_field ? item[relation.meta.one_collection_field] : null);
+	return type === 'm2o' || type === 'm2a' ? { relation, type } : null;
+}
 
-	if (!relatedCollection) return true;
+function canReadAllRelatedItems(collection: string, field: string, item: Record<string, any>) {
+	const manyToOne = getManyToOneRelation(collection, field);
+	const relatedCollection = manyToOne ? getRelatedCollection(manyToOne.relation, item) : null;
 
-	return canReadAllItems(relatedCollection);
+	return relatedCollection ? canReadAllItems(relatedCollection) : true;
 }
 
 /**
@@ -123,18 +204,29 @@ export function canReadAllItems(collection: string) {
 }
 
 /**
- * Many-to-one values can be loaded as nested objects, the API compares the stored foreign key
+ * Many-to-one and many-to-any values can be loaded as nested objects, the API compares the stored foreign key
  */
-function getStoredValue(collection: string, field: string, value: unknown) {
+function getStoredValue(collection: string, field: string, item: Record<string, any>): unknown {
+	const value = item[field];
 	if (!isPlainObject(value)) return value;
 
-	const relation = useRelationsStore().getRelationForField(collection, field);
+	const manyToOne = getManyToOneRelation(collection, field);
 
-	if (relation?.collection !== collection || relation.field !== field || !relation.related_collection) return value;
+	// Eg. a JSON field
+	if (!manyToOne) return value;
 
-	const relatedPrimaryKeyField = useFieldsStore().getPrimaryKeyFieldForCollection(relation.related_collection)?.field;
+	const relatedCollection = getRelatedCollection(manyToOne.relation, item);
+	if (!relatedCollection) return UNKNOWN;
 
-	return relatedPrimaryKeyField ? (value as Record<string, any>)[relatedPrimaryKeyField] : value;
+	const relatedPrimaryKeyField = useFieldsStore().getPrimaryKeyFieldForCollection(relatedCollection)?.field;
+
+	// Only some fields of the related item were loaded, eg. for the display template of a list
+	if (!relatedPrimaryKeyField || !(relatedPrimaryKeyField in value)) return UNKNOWN;
+
+	const key = value[relatedPrimaryKeyField];
+
+	// Many-to-any keys are stored in a string column
+	return manyToOne.type === 'm2a' && key !== null && key !== undefined ? String(key) : key;
 }
 
 /**
@@ -161,23 +253,124 @@ export function getDeleteKey(entry: unknown, primaryKeyField: string): string | 
 /**
  * Remove all conditions, eg. when the edits are saved as a new item
  */
-export function stripMeta<T>(value: T): T {
-	if (Array.isArray(value)) return value.map(stripMeta) as T;
-	if (!isPlainObject(value)) return value;
+export function stripMeta(collection: string, edits: Record<string, any>): Record<string, any> {
+	const fieldsStore = useFieldsStore();
+	const result = cloneDeep(edits);
 
-	const result: Record<string, any> = {};
+	walkEdits(collection, result, {
+		item(_collection, item) {
+			delete item[META_KEY];
+		},
+		alterations(childCollection, alterations) {
+			const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(childCollection)?.field;
 
-	for (const [key, child] of Object.entries(value as Record<string, any>)) {
-		if (key === META_KEY) continue;
+			// Items to delete with conditions are only their primary key without them
+			if (primaryKeyField && Array.isArray(alterations.delete)) {
+				alterations.delete = alterations.delete.map((entry: unknown) => getDeleteKey(entry, primaryKeyField));
+			}
+		},
+	});
 
-		// Items to delete with conditions are only their primary key without them
-		result[key] =
-			key === 'delete' && Array.isArray(child)
-				? child.map((entry) => (isPlainObject(entry) && META_KEY in entry ? Object.values(stripMeta(entry))[0] : entry))
-				: stripMeta(child);
+	return result;
+}
+
+/**
+ * The values for a new item from the loaded values and the edits of an item that is gone, like a copy of what the
+ * form showed. Without the primary key, it's a new item. The related items of the lists become new items too, with
+ * the edits made to them: the ones that were linked to the item that is gone may be gone as well.
+ */
+export function getNewItemValues(
+	collection: string,
+	loaded: Record<string, any>,
+	edits: Record<string, any>,
+	loadedLists: Record<string, Record<string, any>[]> = {}
+): Record<string, any> {
+	const fieldsStore = useFieldsStore();
+	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(collection)?.field;
+	const permission = usePermissionsStore().getPermissionsForUser(collection, 'create');
+	const isAdmin = useUserStore().isAdmin;
+
+	const canCreate = (field: string) =>
+		isAdmin || !!permission?.fields?.includes('*') || !!permission?.fields?.includes(field);
+
+	const values: Record<string, any> = {};
+
+	for (const field of Object.keys(loaded)) {
+		const fieldInfo = fieldsStore.getField(collection, field);
+
+		if (field === primaryKeyField || !fieldInfo || fieldInfo.type === 'alias' || !canCreate(field)) continue;
+		if (fieldInfo.meta?.special?.some((special) => UNCHECKED_SPECIALS.includes(special))) continue;
+
+		const value = getStoredValue(collection, field, loaded);
+		if (value !== UNKNOWN) values[field] = value;
 	}
 
-	return result as T;
+	const strippedEdits = stripMeta(collection, edits);
+
+	for (const [field, value] of Object.entries(strippedEdits)) {
+		if (field === primaryKeyField || fieldsStore.getField(collection, field)?.type === 'alias') continue;
+		values[field] = value;
+	}
+
+	const listFields = new Set([...Object.keys(strippedEdits), ...Object.keys(loadedLists)]);
+
+	for (const field of listFields) {
+		if (fieldsStore.getField(collection, field)?.type !== 'alias') continue;
+
+		const list = getNewListValues(collection, field, strippedEdits[field], loadedLists[field] ?? []);
+		if (list) values[field] = list;
+	}
+
+	return values;
+}
+
+/**
+ * The changes for the related items of a list field of a new item: the loaded items with their edits and the
+ * items that were created, without the ones that were removed
+ */
+function getNewListValues(
+	collection: string,
+	field: string,
+	edits: unknown,
+	loadedItems: Record<string, any>[]
+): { create: Record<string, any>[]; update: Record<string, any>[]; delete: never[] } | null {
+	const relation = useRelationsStore()
+		.getRelationsForField(collection, field)
+		.find((relation) => getRelationType({ relation, collection, field }) === 'o2m');
+
+	if (!relation) return null;
+
+	const relatedCollection = relation.collection;
+	const reverseField = relation.field;
+	const relatedPrimaryKeyField = useFieldsStore().getPrimaryKeyFieldForCollection(relatedCollection)?.field;
+
+	if (!relatedPrimaryKeyField) return null;
+
+	const alterations: Record<string, any[]> = isPlainObject(edits) ? (edits as Record<string, any[]>) : {};
+	const removed = new Set((alterations['delete'] ?? []).map((key) => String(key)));
+	const updates: Record<string, any>[] = [...(alterations['update'] ?? [])];
+
+	// The link to the item that is gone would point to the wrong item, the API links them to the new item
+	const withoutLink = ({ [reverseField]: _link, ...item }: Record<string, any>) => item;
+
+	const create: Record<string, any>[] = [];
+
+	for (const item of loadedItems) {
+		const key = item[relatedPrimaryKeyField];
+		if (removed.has(String(key))) continue;
+
+		const index = updates.findIndex((update) => String(update[relatedPrimaryKeyField]) === String(key));
+		const [itemEdits] = index === -1 ? [{}] : updates.splice(index, 1);
+
+		create.push(withoutLink(getNewItemValues(relatedCollection, item, itemEdits ?? {})));
+	}
+
+	create.push(...(alterations['create'] ?? []).map(withoutLink));
+
+	// Existing items that were added to the list, they are linked to the new item
+	const update = updates.map(withoutLink);
+
+	return create.length > 0 || update.length > 0 ? { create, update, delete: [] } : null;
 }
 
 type Visitor = {
@@ -203,7 +396,9 @@ export function walkEdits(
 		if (field.startsWith('$') || !value || typeof value !== 'object') continue;
 
 		for (const relation of relationsStore.getRelationsForField(collection, field)) {
-			if (relation.related_collection === collection && relation.meta?.one_field === field) {
+			const type = getRelationType({ relation, collection, field });
+
+			if (type === 'o2m') {
 				const children = Array.isArray(value) ? value : [...(value.create ?? []), ...(value.update ?? [])];
 
 				if (!Array.isArray(value)) visitor.alterations?.(relation.collection, value);
@@ -211,10 +406,8 @@ export function walkEdits(
 				for (const child of children) {
 					if (isPlainObject(child)) walkEdits(relation.collection, child, visitor);
 				}
-			} else if (relation.collection === collection && relation.field === field && isPlainObject(value)) {
-				const relatedCollection =
-					relation.related_collection ??
-					(relation.meta?.one_collection_field ? item[relation.meta.one_collection_field] : null);
+			} else if (type && isPlainObject(value)) {
+				const relatedCollection = getRelatedCollection(relation, item);
 
 				if (relatedCollection) walkEdits(relatedCollection, value, visitor, { item, field });
 			}

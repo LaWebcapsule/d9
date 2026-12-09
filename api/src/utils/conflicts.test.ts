@@ -622,7 +622,7 @@ describe('edit conflicts', () => {
 			const error = await conflictOf(
 				service('articles_translations').deleteMany([10, 11], {
 					emitEvents: false,
-					conditions: [
+					deleteConditions: [
 						{ key: 10, onlyIf: { body: { _eq: 'English' } } },
 						{ key: 999, onlyIf: { body: { _eq: 'x' } } },
 					],
@@ -714,6 +714,32 @@ describe('edit conflicts', () => {
 		]);
 	});
 
+	it('only reports the item when it is gone, not its nested items', async () => {
+		await db('articles').where({ id: 1 }).delete();
+
+		const error = await conflictOf(
+			service().updateOne(
+				1,
+				{
+					translations: {
+						create: [{ languages_code: 'fr', body: 'Nouveau' }],
+						update: [{ id: 10, body: 'Mine', $__meta: { onlyIf: { body: { _eq: 'English' } } } }],
+						delete: [],
+					},
+					$__meta: { onlyIf: {} },
+				},
+				{ emitEvents: false }
+			)
+		);
+
+		expect(error.extensions['conflicts']).toEqual([
+			{ collection: 'articles', key: 1, action: 'update', type: 'unavailable' },
+		]);
+
+		expect(await db('articles_translations').where({ id: 10 }).first()).toMatchObject({ body: 'English' });
+		expect(await db('articles_translations').where({ languages_code: 'fr' })).toHaveLength(0);
+	});
+
 	it('ignores conditions when creating an item', async () => {
 		await service().createOne(
 			{ id: 2, title: 'New', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Other') } } } },
@@ -775,6 +801,66 @@ describe('edit conflicts', () => {
 			).rejects.toThrow(ForbiddenException);
 
 			expect((await db('articles').first()).status).toBe('draft');
+		});
+
+		it.each([
+			['unknown fields', 'unknown', ['*']],
+			['concealed fields', 'secret', ['*']],
+			['alias fields', 'translations', ['*']],
+			['unknown fields with limited read access', 'unknown', ['id', 'title']],
+			['concealed fields the user is not allowed to read', 'secret', ['id', 'title']],
+		])('does not tell users anything about %s', async (_title, field, fields) => {
+			const editor = editorService([permission('articles', 'read', fields), permission('articles', 'update')]);
+
+			const update = (onlyIf: Record<string, unknown>) =>
+				editor.updateOne(1, { title: 'Mine', $__meta: { onlyIf } }, { emitEvents: false });
+
+			const readable = fields.includes('*') && field !== 'unknown';
+
+			// Fields the user can read can be named, the error for them is no secret
+			await expect(update({ [field]: { _sha256: sha256Digest(null) } })).rejects.toThrow(
+				readable ? InvalidPayloadException : ForbiddenException
+			);
+
+			// Without read access, any field is the same
+			const noRead = editorService([permission('articles', 'update')]);
+
+			await expect(
+				noRead.updateOne(
+					1,
+					{ title: 'Mine', $__meta: { onlyIf: { [field]: { _sha256: sha256Digest(null) } } } },
+					{ emitEvents: false }
+				)
+			).rejects.toThrow(ForbiddenException);
+
+			expect((await db('articles').first()).title).toBe('Title');
+		});
+
+		it('rejects conditions on fields the user cannot read in nested deletes before validating them', async () => {
+			const editor = editorService([
+				permission('articles', 'read'),
+				permission('articles', 'update'),
+				permission('articles_translations', 'read', ['id', 'body']),
+				permission('articles_translations', 'delete'),
+			]);
+
+			for (const field of ['unknown', 'languages_code']) {
+				await expect(
+					editor.updateOne(
+						1,
+						{
+							translations: {
+								create: [],
+								update: [],
+								delete: [{ id: 10, $__meta: { onlyIf: { [field]: { _eq: null } } } }],
+							},
+						},
+						{ emitEvents: false }
+					)
+				).rejects.toThrow(ForbiddenException);
+			}
+
+			expect(await db('articles_translations')).toHaveLength(2);
 		});
 
 		it('rejects conditions without read access to the collection', async () => {

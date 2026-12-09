@@ -9,6 +9,8 @@ import {
 	EditConflict,
 	META_KEY,
 	OnlyIf,
+	getLoadedLists,
+	getNewItemValues,
 	getOnlyIf,
 	provideDetectConflicts,
 	resolveEditConflicts,
@@ -49,6 +51,7 @@ type UsableItem = {
 	validationErrors: Ref<any[]>;
 	conflicts: Ref<EditConflict[] | null>;
 	resolveConflicts: (choices: ConflictChoice[]) => Promise<any>;
+	getEditsAsNewItem: () => Record<string, any>;
 };
 
 type UseItemOptions = {
@@ -68,7 +71,7 @@ export function useItem(
 	const { info: collectionInfo, primaryKeyField } = useCollection(collection);
 
 	// Nested items get their conditions from the relational interfaces and item drawers on this page
-	provideDetectConflicts(detectConflicts);
+	const loadedLists = provideDetectConflicts(detectConflicts);
 
 	const item = ref<Record<string, any> | null>(null);
 	const error = ref<any>(null);
@@ -134,6 +137,7 @@ export function useItem(
 		validationErrors,
 		conflicts,
 		resolveConflicts,
+		getEditsAsNewItem,
 	};
 
 	async function getItem() {
@@ -212,10 +216,14 @@ export function useItem(
 		if (isBatch.value || !loadedItem.value || !primaryKeyField.value) return payload;
 		if (!(primaryKeyField.value.field in loadedItem.value)) return payload;
 
-		return withOnlyIf(collection.value, loadedItem.value, {
+		const payloadWithOnlyIf = withOnlyIf(collection.value, loadedItem.value, {
 			...payload,
 			[META_KEY]: { onlyIf: onlyIfOverrides.value },
 		});
+
+		// Without conditions the API wouldn't check that the item still exists, eg. when only nested items were
+		// edited: an item that is gone would be reported as its nested items being gone
+		return { ...payloadWithOnlyIf, [META_KEY]: payloadWithOnlyIf[META_KEY] ?? { onlyIf: {} } };
 	}
 
 	/**
@@ -271,6 +279,17 @@ export function useItem(
 		return await save();
 	}
 
+	/**
+	 * The loaded values with the edits, including the related items the lists on the page loaded, for creating a
+	 * new item when the item they were made to is gone
+	 */
+	function getEditsAsNewItem() {
+		const key = isSingle.value ? loadedItem.value?.[primaryKeyField.value?.field ?? ''] : primaryKey.value;
+		const lists = key === null || key === undefined ? {} : getLoadedLists(loadedLists, collection.value, key);
+
+		return getNewItemValues(collection.value, loadedItem.value ?? {}, edits.value, lists);
+	}
+
 	async function saveAsCopy() {
 		saving.value = true;
 		validationErrors.value = [];
@@ -282,27 +301,22 @@ export function useItem(
 		}
 	}
 
-	async function getItemToCopy(fields: string[]) {
-		try {
-			const response = await api.get(itemEndpoint.value, { params: { fields } });
-			return response.data.data;
-		} catch (err: any) {
-			// The item was deleted (or can't be read anymore) while it was edited: copy the values that were loaded
-			if ([403, 404].includes(err?.response?.status) && loadedItem.value) return cloneDeep(loadedItem.value);
-
-			saveErrorHandler(err);
-		}
-	}
-
 	async function createCopy() {
 		const fields = collectionInfo.value?.meta?.item_duplication_fields || ['*'];
 
-		const itemData = await getItemToCopy(fields);
+		let itemData;
+
+		try {
+			const response = await api.get(itemEndpoint.value, { params: { fields } });
+			itemData = response.data.data;
+		} catch (err: any) {
+			saveErrorHandler(err);
+		}
 
 		// Conditions only apply to existing items
 		const newItem: { [field: string]: any } = {
 			...(itemData || {}),
-			...stripMeta(edits.value),
+			...stripMeta(collection.value, edits.value),
 		};
 
 		// Make sure to delete the primary key if it's has auto increment enabled

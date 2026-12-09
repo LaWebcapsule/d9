@@ -7,16 +7,25 @@ import { Field, Relation } from '@wbce-d9/types';
 import { sha256Digest } from '@wbce-d9/utils';
 import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { EditConflict, getOnlyIf, resolveEditConflicts, stripMeta, walkEdits, withOnlyIf } from './edit-conflicts';
+import {
+	EditConflict,
+	getLoadedLists,
+	getNewItemValues,
+	getOnlyIf,
+	resolveEditConflicts,
+	stripMeta,
+	walkEdits,
+	withOnlyIf,
+} from './edit-conflicts';
 
-function field(collection: string, name: string, type = 'string', primary = false): Field {
+function field(collection: string, name: string, type = 'string', primary = false, special?: string[]): Field {
 	return {
 		collection,
 		field: name,
 		name,
 		type,
 		schema: type === 'alias' ? null : { is_primary_key: primary },
-		meta: null,
+		meta: special ? { special } : null,
 	} as unknown as Field;
 }
 
@@ -29,6 +38,14 @@ function mockSchema() {
 		field('articles', 'title'),
 		field('articles', 'author', 'uuid'),
 		field('articles', 'translations', 'alias'),
+		field('articles', 'blocks', 'alias'),
+		field('articles', 'secret', 'string', false, ['conceal']),
+		field('articles', 'password', 'hash', false, ['hash']),
+		field('articles_blocks', 'id', 'integer', true),
+		field('articles_blocks', 'articles_id', 'integer'),
+		field('articles_blocks', 'collection'),
+		field('articles_blocks', 'item'),
+		field('heroes', 'id', 'integer', true),
 		field('articles_translations', 'id', 'integer', true),
 		field('articles_translations', 'articles_id', 'integer'),
 		field('articles_translations', 'languages_code'),
@@ -55,6 +72,23 @@ function mockSchema() {
 			field: 'languages_code',
 			related_collection: 'languages',
 			meta: { one_field: null, junction_field: 'articles_id' },
+		},
+		{
+			collection: 'articles_blocks',
+			field: 'articles_id',
+			related_collection: 'articles',
+			meta: { one_field: 'blocks', junction_field: 'item' },
+		},
+		{
+			collection: 'articles_blocks',
+			field: 'item',
+			related_collection: null,
+			meta: {
+				one_field: null,
+				junction_field: 'articles_id',
+				one_collection_field: 'collection',
+				one_allowed_collections: ['heroes'],
+			},
 		},
 	] as unknown as Relation[];
 }
@@ -84,6 +118,32 @@ describe('getOnlyIf', () => {
 			languages_code: { _sha256: sha256Digest('en') },
 			body: { _sha256: sha256Digest('English') },
 		});
+	});
+
+	test('skips concealed and hashed fields, the API does not return their values', () => {
+		const original = { id: 1, title: 'Title', secret: '**********', password: '**********' };
+
+		expect(getOnlyIf('articles', original, ['title', 'secret', 'password'])).toEqual({
+			title: { _sha256: sha256Digest('Title') },
+		});
+	});
+
+	test('uses the key of nested many-to-any values as a string, like it is stored', () => {
+		const original = { id: 7, articles_id: 1, collection: 'heroes', item: { id: 5, name: 'Hero' } };
+
+		expect(getOnlyIf('articles_blocks', original, ['collection', 'item'])).toEqual({
+			collection: { _sha256: sha256Digest('heroes') },
+			item: { _sha256: sha256Digest('5') },
+		});
+	});
+
+	test('skips nested many-to-one values that were loaded without their primary key', () => {
+		expect(getOnlyIf('articles', { id: 1, title: 'Title', author: { name: 'Alice' } }, ['title', 'author'])).toEqual({
+			title: { _sha256: sha256Digest('Title') },
+		});
+
+		// The collection of a many-to-any item isn't known without the collection field
+		expect(getOnlyIf('articles_blocks', { id: 7, item: { id: 5 } }, ['item'])).toEqual({});
 	});
 
 	describe('empty many-to-one values', () => {
@@ -161,10 +221,102 @@ describe('stripMeta', () => {
 			},
 		};
 
-		expect(stripMeta(edits)).toEqual({
+		expect(stripMeta('articles', edits)).toEqual({
 			title: 'Title',
 			translations: { create: [], update: [{ id: 10, body: 'Body' }], delete: [11, 12] },
 		});
+	});
+});
+
+describe('getNewItemValues', () => {
+	const loaded = {
+		id: 1,
+		title: 'Title',
+		author: { id: 'u1', name: 'Jane' },
+		secret: '**********',
+		translations: [10, 11],
+	};
+
+	const edits = {
+		title: 'Mine',
+		$__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } },
+		translations: {
+			create: [{ languages_code: 'fr', body: 'Nouveau' }],
+			update: [{ id: 10, body: 'Changed', $__meta: { onlyIf: { body: { _sha256: sha256Digest('Body') } } } }],
+			delete: [{ id: 11, $__meta: { onlyIf: {} } }],
+		},
+	};
+
+	const loadedTranslations = [
+		{ id: 10, articles_id: 1, languages_code: { code: 'en' }, body: 'Body' },
+		{ id: 11, articles_id: 1, languages_code: { code: 'de' }, body: 'Inhalt' },
+		{ id: 12, articles_id: 1, languages_code: { code: 'es' }, body: 'Cuerpo' },
+	];
+
+	beforeEach(() => {
+		useUserStore().currentUser = { role: { id: 'admin', admin_access: true } } as any;
+	});
+
+	test('copies the loaded values and related items with the edits, as new items', () => {
+		expect(getNewItemValues('articles', loaded, edits, { translations: loadedTranslations })).toEqual({
+			title: 'Mine',
+			author: 'u1',
+			translations: {
+				create: [
+					{ languages_code: 'en', body: 'Changed' },
+					{ languages_code: 'es', body: 'Cuerpo' },
+					{ languages_code: 'fr', body: 'Nouveau' },
+				],
+				update: [],
+				delete: [],
+			},
+		});
+	});
+
+	test('copies the loaded related items when they were not edited', () => {
+		expect(getNewItemValues('articles', loaded, {}, { translations: loadedTranslations.slice(0, 1) })).toEqual({
+			title: 'Title',
+			author: 'u1',
+			translations: { create: [{ languages_code: 'en', body: 'Body' }], update: [], delete: [] },
+		});
+	});
+
+	test('keeps edited related items that no list loaded, to link them to the new item', () => {
+		expect(getNewItemValues('articles', loaded, edits)).toEqual({
+			title: 'Mine',
+			author: 'u1',
+			translations: {
+				create: [{ languages_code: 'fr', body: 'Nouveau' }],
+				update: [{ id: 10, body: 'Changed' }],
+				delete: [],
+			},
+		});
+
+		expect(getNewItemValues('articles', loaded, { title: 'Mine' })).toEqual({ title: 'Mine', author: 'u1' });
+	});
+
+	test('only keeps loaded values of fields the user is allowed to create', () => {
+		useUserStore().currentUser = { role: { id: 'editor', admin_access: false } } as any;
+
+		usePermissionsStore().permissions = [
+			{ role: 'editor', collection: 'articles', action: 'create', permissions: {}, fields: ['title'] },
+		] as any;
+
+		expect(getNewItemValues('articles', loaded, {})).toEqual({ title: 'Title' });
+	});
+});
+
+describe('getLoadedLists', () => {
+	test('gives the loaded lists of an item by field', () => {
+		const items = [{ id: 10 }];
+
+		const loadedLists = new Set([
+			() => ({ collection: 'articles', key: 1, field: 'translations', items }),
+			() => ({ collection: 'articles', key: 2, field: 'translations', items: [{ id: 20 }] }),
+			() => null,
+		]);
+
+		expect(getLoadedLists(loadedLists, 'articles', '1')).toEqual({ translations: items });
 	});
 });
 

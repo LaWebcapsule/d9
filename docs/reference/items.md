@@ -372,8 +372,10 @@ Each condition has one of these operators:
 ```
 
 System fields like `date_updated` can be checked too, for example to make sure nothing in the item changed since it was
-loaded. Conditions on fields that don't exist, alias fields, and concealed or hashed fields are rejected with `400`, as
-these fields can't be compared.
+loaded. An empty `onlyIf: {}` only checks that the item still exists, for example when only nested items are changed.
+Conditions on fields you're not allowed to read, or that don't exist, are rejected with `403`. Conditions on alias
+fields, and concealed or hashed fields are rejected with `400`, as these fields can't be compared. Admins get a `400`
+for fields that don't exist too.
 
 `$__meta.onlyIf` also works in nested items, for example in the `update` items of a translations field or a nested
 many-to-one item. To check items before deleting them, pass an object of the primary key and `$__meta` instead of the

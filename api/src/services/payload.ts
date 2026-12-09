@@ -850,7 +850,7 @@ export class PayloadService {
 							emitEvents: opts?.emitEvents,
 							mutationTracker: opts?.mutationTracker,
 							conflicts: opts?.conflicts,
-							conditions,
+							deleteConditions: conditions,
 						});
 					} else {
 						let keys = await itemsService.getKeysByQuery(query);

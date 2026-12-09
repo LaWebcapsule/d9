@@ -4,6 +4,7 @@ import Joi from 'joi';
 import type { Knex } from 'knex';
 import { uniq } from 'lodash-es';
 import { webcrypto } from 'node:crypto';
+import { ForbiddenException } from '../exceptions/forbidden.js';
 import { InvalidPayloadException } from '../exceptions/invalid-payload.js';
 import { ItemsService } from '../services/items.js';
 import type { Item, PrimaryKey } from '../types/index.js';
@@ -149,7 +150,7 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 	const primaryKeyField = schema.collections[collection]!.primary;
 	const fields = uniq(items.flatMap((item) => Object.keys(item.onlyIf)));
 
-	validateConditionFields(schema, collection, fields);
+	validateConditionFields(schema, accountability, collection, fields);
 
 	const itemsService = new ItemsService(collection, { knex, schema, accountability });
 
@@ -193,10 +194,31 @@ export function withoutUnavailable(keys: PrimaryKey[], conflicts: Conflict[]): P
 }
 
 /**
- * Only fields that are returned as they are stored can be compared
+ * Only fields that are returned as they are stored can be compared. Users who aren't allowed to read a field get
+ * the same error for unknown fields, so the errors don't tell which fields exist or which ones are sensitive.
  */
-function validateConditionFields(schema: SchemaOverview, collection: string, fields: string[]) {
+function validateConditionFields(
+	schema: SchemaOverview,
+	accountability: Accountability | null,
+	collection: string,
+	fields: string[]
+) {
 	const collectionInfo = schema.collections[collection]!;
+
+	if (accountability && accountability.admin !== true) {
+		const permission = accountability.permissions?.find(
+			(permission) => permission.action === 'read' && permission.collection === collection
+		);
+
+		if (!permission) throw new ForbiddenException();
+
+		const allowedFields = permission.fields ?? [];
+
+		for (const field of fields) {
+			if (!collectionInfo.fields[field]) throw new ForbiddenException();
+			if (!allowedFields.includes('*') && !allowedFields.includes(field)) throw new ForbiddenException();
+		}
+	}
 
 	for (const field of fields) {
 		const fieldInfo = collectionInfo.fields[field];
