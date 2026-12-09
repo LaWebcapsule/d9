@@ -320,6 +320,8 @@ relationally
 relationally-linked
 repo
 repurpose
+revalidate
+revalidation
 S3
 saml
 SAML

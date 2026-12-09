@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import { Readable } from 'node:stream';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SYSTEM_ASSET_ALLOW_LIST } from '../constants.js';
 import { ForbiddenException } from '../exceptions/forbidden.js';
 import router from './assets.js';
 
@@ -58,7 +59,14 @@ const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
 	res.status(error.status ?? 500).end();
 };
 
-const app = express().use('/assets', router).use(errorHandler);
+// Stands in for the application-wide policy set in app.ts
+const app = express()
+	.use((_req, res, next) => {
+		res.setHeader('Content-Security-Policy', "script-src 'self'");
+		next();
+	})
+	.use('/assets', router)
+	.use(errorHandler);
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -135,27 +143,97 @@ describe('GET /assets/:id', () => {
 		expect(response.body.toString()).toBe('replaced');
 	});
 
+	it('answers a 304 with the asset policy rather than the application one', async () => {
+		const { etag } = await getValidators();
+
+		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag);
+
+		expect(response.statusCode).toBe(304);
+		expect(response.headers['content-security-policy']).toContain('sandbox');
+		expect(response.headers['content-security-policy']).not.toContain("script-src 'self'");
+	});
+
+	it('sends the validators of the file it streams when it changed since the revalidation lookup', async () => {
+		const replaced = { ...file, modified_on: '2026-02-01T00:00:00.000Z', filesize: 8 };
+
+		getAsset.mockImplementation(async () => ({
+			stream: Readable.from(['replaced']),
+			file: replaced,
+			stat: { size: 8 },
+		}));
+
+		const { etag: replacedEtag } = await getValidators();
+
+		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', 'W/"stale"');
+
+		expect(response.statusCode).toBe(200);
+		expect(response.headers['etag']).toBe(replacedEtag);
+		expect(response.headers['last-modified']).toBe('Sun, 01 Feb 2026 00:00:00 GMT');
+	});
+
+	it('leaves the shared system presets untouched', async () => {
+		const presets = structuredClone(SYSTEM_ASSET_ALLOW_LIST);
+
+		// Like resolvePreset, which appends to the transforms of the preset it resolves
+		getAsset.mockImplementation(async (_id, transformation) => {
+			transformation.transforms.push(['toFormat', transformation.format, {}]);
+			return { stream: Readable.from(['content']), file, stat: { size: 7 } };
+		});
+
+		const first = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('Accept', 'image/webp');
+		const second = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('Accept', 'image/webp');
+
+		expect(second.headers['etag']).toBe(first.headers['etag']);
+		expect(SYSTEM_ASSET_ALLOW_LIST).toEqual(presets);
+	});
+
+	it('negotiates the format of a system preset on every request', async () => {
+		await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('Accept', 'image/webp');
+
+		const response = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('Accept', 'image/jpeg');
+
+		expect(getAsset).toHaveBeenLastCalledWith(FILE_ID, expect.objectContaining({ format: 'jpg' }), undefined);
+		expect(response.headers['vary']).toContain('Accept');
+	});
+
+	it('does not send Last-Modified for a preset, which can change under the same key', async () => {
+		const response = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.headers['etag']).toMatch(/^W\/"[0-9a-f]+"$/);
+		expect(response.headers['last-modified']).toBeUndefined();
+	});
+
 	it('resolves the body from a transformation the revalidation left untouched', async () => {
+		// Like resolvePreset, which appends to the transforms of the preset it resolves
 		getAssetInfo.mockImplementation(async (_id, transformation) => {
-			transformation.transforms = [['toFormat', 'webp']];
+			transformation.transforms.push(['toFormat', transformation.format, {}]);
 			return { file, stat: { size: 7 } };
 		});
 
-		const response = await request(app).get(`/assets/${FILE_ID}?width=10`).set('If-None-Match', 'W/"stale"');
+		const response = await request(app)
+			.get(`/assets/${FILE_ID}?key=system-small-cover`)
+			.set('If-None-Match', 'W/"stale"');
 
 		expect(response.statusCode).toBe(200);
-		expect(getAsset).toHaveBeenCalledWith(FILE_ID, { width: '10' }, undefined);
+
+		expect(getAsset).toHaveBeenCalledWith(
+			FILE_ID,
+			expect.objectContaining({ transforms: [['resize', { width: 64, height: 64, fit: 'cover' }]] }),
+			undefined
+		);
 	});
 
 	it('keeps the same ETag whether the request is conditional or not', async () => {
 		getAsset.mockImplementation(async (_id, transformation) => {
-			transformation.transforms = [['toFormat', 'webp']];
+			transformation.transforms.push(['toFormat', transformation.format, {}]);
 			return { stream: Readable.from(['content']), file, stat: { size: 7 } };
 		});
 
-		const { etag } = await getValidators(`/assets/${FILE_ID}?width=10`);
+		const { etag } = (await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`)).headers;
+		if (!etag) throw new Error('The asset was served without an ETag');
 
-		const response = await request(app).get(`/assets/${FILE_ID}?width=10`).set('If-None-Match', etag);
+		const response = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('If-None-Match', etag);
 
 		expect(response.statusCode).toBe(304);
 	});

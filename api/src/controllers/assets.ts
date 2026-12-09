@@ -130,9 +130,12 @@ router.get(
 
 		const vary = ['Origin', 'Cache-Control'];
 
+		// The system presets are shared across requests, and the transformation is altered below
 		const transformation: TransformationParams = res.locals['transformation'].key
-			? (res.locals['shortcuts'] as TransformationParams[]).find(
-					(transformation) => transformation['key'] === res.locals['transformation'].key
+			? structuredClone(
+					(res.locals['shortcuts'] as TransformationParams[]).find(
+						(transformation) => transformation['key'] === res.locals['transformation'].key
+					)
 			  )
 			: res.locals['transformation'];
 
@@ -183,37 +186,63 @@ router.get(
 		if (isHead) {
 			asset = await service.getAssetInfo(id, transformation, range);
 		} else if (isConditional) {
-			// The transformation is resolved again if the body has to be sent
+			// Resolving appends to the transforms, and the body lookup below resolves it again
 			asset = await service.getAssetInfo(id, structuredClone(transformation));
 		} else {
 			asset = await service.getAsset(id, transformation, range);
 		}
 
-		res.setHeader(
-			'ETag',
-			`W/"${hash({ id, modified_on: asset.file.modified_on, filesize: asset.file.filesize, transformationKey })}"`
-		);
+		const setValidators = (modifiedOn: Date | string | number, filesize: number) => {
+			res.setHeader('ETag', `W/"${hash({ id, modified_on: modifiedOn, filesize, transformationKey })}"`);
 
-		const lastModified = asset.file.modified_on === null ? undefined : new Date(asset.file.modified_on);
+			// A preset can be edited under the same key, which only the ETag accounts for
+			if (res.locals['transformation'].key) return;
 
-		if (lastModified && !Number.isNaN(lastModified.getTime())) {
-			res.setHeader('Last-Modified', lastModified.toUTCString());
-		}
+			const lastModified = new Date(modifiedOn);
+
+			if (!Number.isNaN(lastModified.getTime())) {
+				res.setHeader('Last-Modified', lastModified.toUTCString());
+			}
+		};
+
+		// Caches update the stored headers from a 304, so it must not carry the application-wide policy
+		const setContentSecurityPolicy = (type: string | null) => {
+			helmet.contentSecurityPolicy(
+				merge(
+					{
+						useDefaults: false,
+						directives: {
+							defaultSrc: ["'none'"],
+							// form-action doesn't fall back to default-src
+							formAction: ["'none'"],
+							// Serve assets from an opaque origin, except PDFs which browsers refuse to render when sandboxed
+							...(type !== 'application/pdf' ? { sandbox: [] } : {}),
+						},
+					},
+					getConfigFromEnv('ASSETS_CONTENT_SECURITY_POLICY')
+				)
+			)(req, res, (err?: unknown) => {
+				if (err) throw err;
+			});
+		};
+
+		setValidators(asset.file.modified_on, asset.file.filesize);
 
 		const cacheControl = getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true);
 
 		if (req.fresh) {
+			setContentSecurityPolicy(asset.file.type);
 			res.setHeader('Cache-Control', cacheControl);
 			res.setHeader('Vary', vary.join(', '));
 			return res.status(304).end();
 		}
 
 		if (!isHead && !asset.stream) {
-			asset = await service.getAsset(id, transformation, range).catch((error) => {
-				res.removeHeader('ETag');
-				res.removeHeader('Last-Modified');
-				throw error;
-			});
+			// The file may have been replaced since the revalidation lookup
+			res.removeHeader('ETag');
+			res.removeHeader('Last-Modified');
+			asset = await service.getAsset(id, transformation, range);
+			setValidators(asset.file.modified_on, asset.file.filesize);
 		}
 
 		const { stream, file, stat } = asset;
@@ -224,23 +253,7 @@ router.get(
 		res.setHeader('X-Content-Type-Options', 'nosniff');
 		res.setHeader('Accept-Ranges', 'bytes');
 
-		helmet.contentSecurityPolicy(
-			merge(
-				{
-					useDefaults: false,
-					directives: {
-						defaultSrc: ["'none'"],
-						// form-action doesn't fall back to default-src
-						formAction: ["'none'"],
-						// Serve assets from an opaque origin, except PDFs which browsers refuse to render when sandboxed
-						...(file.type !== 'application/pdf' ? { sandbox: [] } : {}),
-					},
-				},
-				getConfigFromEnv('ASSETS_CONTENT_SECURITY_POLICY')
-			)
-		)(req, res, (err?: unknown) => {
-			if (err) throw err;
-		});
+		setContentSecurityPolicy(file.type);
 
 		res.setHeader('Cache-Control', cacheControl);
 		res.setHeader('Vary', vary.join(', '));

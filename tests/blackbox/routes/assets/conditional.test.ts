@@ -207,4 +207,41 @@ describe('/assets conditional requests', () => {
 			});
 		});
 	});
+
+	describe('GET /assets/:id with a system preset', () => {
+		describe.each(storages)('Storage: %s', (storage) => {
+			it.each(vendors)('%s', async (vendor) => {
+				// Setup
+				const id = await uploadImage(vendor, storage);
+
+				const initial = await request(getUrl(vendor))
+					.get(`/assets/${id}?key=system-small-cover`)
+					.set('Authorization', `Bearer ${USER.ADMIN.TOKEN}`)
+					.set('Accept', 'image/webp');
+
+				// Action
+				const repeated = await request(getUrl(vendor))
+					.get(`/assets/${id}?key=system-small-cover`)
+					.set('Authorization', `Bearer ${USER.ADMIN.TOKEN}`)
+					.set('Accept', 'image/webp');
+
+				const revalidated = await request(getUrl(vendor))
+					.get(`/assets/${id}?key=system-small-cover`)
+					.set('Authorization', `Bearer ${USER.ADMIN.TOKEN}`)
+					.set('Accept', 'image/webp')
+					.set('If-None-Match', initial.headers['etag']);
+
+				const negotiated = await request(getUrl(vendor))
+					.get(`/assets/${id}?key=system-small-cover`)
+					.set('Authorization', `Bearer ${USER.ADMIN.TOKEN}`)
+					.set('Accept', 'image/jpeg');
+
+				// Assert
+				expect(repeated.headers['etag']).toBe(initial.headers['etag']);
+				expect(revalidated.statusCode).toBe(304);
+				expect(negotiated.headers['content-type']).toBe('image/jpeg');
+				expect(negotiated.headers['vary']).toContain('Accept');
+			});
+		});
+	});
 });
