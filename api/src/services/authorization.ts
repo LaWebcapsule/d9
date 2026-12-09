@@ -674,8 +674,12 @@ export class AuthorizationService {
 						for (let i = 0; i < originalItems.length; i++) {
 							const originalItem: Item = originalItems[i]!;
 							const alreadyExistingItems = originalItem[fieldKey].length;
-							const updatedItemsIds: Array<string | number> = field.update.map((f: any) => f.id);
-							const deletedItemsIds: Array<string | number> = field.delete.map((f: any) => f?.id || f);
+							// Items to delete can be objects of the primary key and conditions
+							const childPrimaryKeyField = this.schema.collections[relation.collection]!.primary;
+							const getKey = (f: any) => (f !== null && typeof f === 'object' ? f[childPrimaryKeyField] : f);
+
+							const updatedItemsIds: Array<string | number> = field.update.map(getKey);
+							const deletedItemsIds: Array<string | number> = field.delete.map(getKey);
 
 							const twoTimesCountedItems = (originalItem[fieldKey] as Array<string | number>).reduce(
 								(n: number, item) => {

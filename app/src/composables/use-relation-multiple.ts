@@ -51,6 +51,7 @@ export function useRelationMultiple(
 	const fetchedItems = ref<Record<string, any>[]>([]);
 	// The links of the loaded items to this item, by their primary key, for the conditions of their changes
 	let loadedParentKeys = new Map<string, unknown>();
+	let fetchedForItemId: string | number | undefined;
 	const existingItemCount = ref(0);
 
 	const { cleanItem, getPage, isLocalItem, getItemEdits, isEmpty } = useUtil();
@@ -425,6 +426,15 @@ export function useRelationMultiple(
 	async function updateFetchedItems() {
 		if (!relation.value) return;
 
+		const requestedItemId = itemId.value;
+
+		// The items of the item shown before don't belong to this one, eg. when creating a new item from the list
+		if (requestedItemId !== fetchedForItemId) {
+			fetchedItems.value = [];
+			loadedParentKeys = new Map();
+			fetchedForItemId = requestedItemId;
+		}
+
 		if (!itemId.value || itemId.value === '+') {
 			fetchedItems.value = [];
 			return;
@@ -490,6 +500,9 @@ export function useRelationMultiple(
 						sort: previewQuery.value.sort,
 					},
 				});
+
+				// A late response for the item shown before
+				if (itemId.value !== requestedItemId || !relation.value) return;
 
 				const items: Record<string, any>[] = response.data.data;
 				const targetPKField = getTargetPKField(relation.value);

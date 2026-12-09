@@ -33,9 +33,13 @@
 						{{ t(group.deleted ? 'edit_conflicts.item_deleted' : 'edit_conflicts.item_unavailable') }}
 					</v-notice>
 
-					<v-button class="create-new" secondary @click="$emit('create-new')">
-						{{ t('edit_conflicts.create_new') }}
-					</v-button>
+					<template v-if="canCreate">
+						<p class="create-new">{{ t('edit_conflicts.create_new_hint') }}</p>
+
+						<v-button class="create-new" secondary @click="$emit('create-new')">
+							{{ t('edit_conflicts.create_new') }}
+						</v-button>
+					</template>
 				</template>
 
 				<p v-else-if="group.kind === 'delete-unavailable'">
@@ -119,10 +123,13 @@ interface Props {
 	edits: Record<string, any>;
 	conflicts: EditConflict[];
 	saving?: boolean;
+	/** Whether the user can create a new item from the changes when the item is gone */
+	canCreate?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
 	saving: false,
+	canCreate: false,
 });
 
 defineEmits<{

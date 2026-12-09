@@ -1,3 +1,4 @@
+import api from '@/api';
 import { RelationQueryMultiple, useRelationMultiple } from '@/composables/use-relation-multiple';
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
@@ -605,6 +606,36 @@ describe('edit conflict base hashes', () => {
 		await flushPromises();
 
 		expect(wrapper.vm.displayItems[1]).toHaveProperty('facility');
+	});
+
+	test('ignores a late response for the item shown before', async () => {
+		const get = api.get;
+		let resolveFirst: (value: unknown) => void = () => undefined;
+
+		const spy = vi.spyOn(api, 'get').mockImplementation(((path: string, config: any) => {
+			const isListOfItem1 =
+				!config?.params?.aggregate && JSON.stringify(config?.params?.filter).includes('"facility":1');
+
+			if (isListOfItem1) return new Promise((resolve) => (resolveFirst = resolve));
+			return get(path, config);
+		}) as typeof api.get);
+
+		try {
+			const wrapper = mount(TestComponent, {
+				props: { relation: relationO2M, value: [], id: 1 },
+				global: detectConflicts,
+			});
+
+			await wrapper.setProps({ id: 2 });
+			await flushPromises();
+
+			resolveFirst({ data: { data: [{ id: 99, name: 'Of item 1', facility: 1 }] } });
+			await flushPromises();
+
+			expect(wrapper.vm.displayItems.map((item: Record<string, any>) => item['id'])).not.toContain(99);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 
 	test('stages the removal of a loaded item that was edited', async () => {

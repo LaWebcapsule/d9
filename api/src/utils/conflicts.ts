@@ -215,6 +215,9 @@ export function withoutUnavailable(keys: PrimaryKey[], conflicts: Conflict[]): P
  */
 export function withConflictsFirst(error: unknown, conflicts: Conflict[]): unknown {
 	if (conflicts.length === 0 || error instanceof ConflictException) return error;
+
+	// Users who aren't allowed to make the change learn that first, as without conditions
+	if (error instanceof ForbiddenException) return error;
 	return new ConflictException(conflicts);
 }
 

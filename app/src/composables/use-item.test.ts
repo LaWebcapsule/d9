@@ -1,12 +1,13 @@
 import api from '@/api';
 import { useCollection } from '@wbce-d9/composables';
-import { AppCollection, Field } from '@wbce-d9/types';
+import { AppCollection, Field, Relation } from '@wbce-d9/types';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { computed, ref } from 'vue';
 
 import { useFieldsStore } from '@/stores/fields';
+import { useRelationsStore } from '@/stores/relations';
 import { useUserStore } from '@/stores/user';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { sha256Digest } from '@wbce-d9/utils';
@@ -453,7 +454,16 @@ describe('Edit conflicts', () => {
 
 		vi.mocked(api.patch).mockResolvedValueOnce({ data: { data: { id: 1, title: 'Mine', status: 'draft' } } });
 
-		useFieldsStore().fields = fields;
+		useFieldsStore().fields = [
+			...fields,
+			{ collection: 'test', field: 'author', type: 'integer', schema: {}, meta: null },
+			{ collection: 'test_authors', field: 'id', type: 'integer', schema: { is_primary_key: true }, meta: null },
+			{ collection: 'test_authors', field: 'name', type: 'string', schema: {}, meta: null },
+		] as unknown as Field[];
+
+		useRelationsStore().relations = [
+			{ collection: 'test', field: 'author', related_collection: 'test_authors', meta: { one_field: null } },
+		] as unknown as Relation[];
 
 		vi.mocked(useCollection).mockReturnValue({
 			info: computed(() => ({ collection: 'test', meta: { singleton: true, archive_field: null } })),
@@ -467,11 +477,45 @@ describe('Edit conflicts', () => {
 		const { edits, save, resolveConflicts } = useItem(ref('test'), ref(null), {}, { detectConflicts: true });
 		await flushPromises();
 
-		edits.value = { title: 'Mine' };
+		edits.value = {
+			title: 'Mine',
+			author: { id: 5, name: 'Mine', $__meta: { onlyIf: { name: { _sha256: sha256Digest('Jane') } } } },
+		};
+
 		await save().catch(() => undefined);
 		await resolveConflicts(['mine']);
 
-		expect(api.patch).toHaveBeenCalledTimes(2);
+		// Saved again with my name, now based on theirs
+		expect(api.patch).toHaveBeenLastCalledWith('/items/test', {
+			title: 'Mine',
+			author: { id: 5, name: 'Mine', $__meta: { onlyIf: { name: { _sha256: sha256Digest('Theirs') } } } },
+		});
+	});
+
+	test('forgets the resolved base of a field when its edits are discarded', async () => {
+		vi.mocked(api.patch).mockRejectedValueOnce(conflictError);
+		vi.mocked(api.patch).mockRejectedValueOnce(new Error('Network Error'));
+
+		const { edits, save, resolveConflicts } = await setup();
+
+		edits.value = { title: 'Mine' };
+		await save().catch(() => undefined);
+
+		// Based on their value now, but the retry fails
+		await resolveConflicts(['mine']).catch(() => undefined);
+
+		// Discarding the edits shows the loaded value again, later edits are based on it
+		edits.value = {};
+		await flushPromises();
+
+		vi.mocked(api.patch).mockResolvedValueOnce({ data: { data: { id: 1, title: 'Again', status: 'draft' } } });
+		edits.value = { title: 'Again' };
+		await save();
+
+		expect(api.patch).toHaveBeenLastCalledWith('/items/test/1', {
+			title: 'Again',
+			$__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } },
+		});
 	});
 
 	test('keeping their version drops the field from the edits and shows their value', async () => {

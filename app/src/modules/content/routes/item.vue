@@ -184,6 +184,7 @@
 			:edits="edits"
 			:conflicts="conflicts"
 			:saving="saving"
+			:can-create="createAllowed"
 			@resolve="resolveConflictsAndContinue"
 			@cancel="conflicts = null"
 			@create-new="createFromEdits"
@@ -584,6 +585,9 @@ async function resolveConflictsAndContinue(choices: ConflictChoice[]) {
  * The item is gone: open the form for a new item with the edits, nothing is saved until the user saves it
  */
 async function createFromEdits() {
+	// The edits would be lost for a new item that can't be saved
+	if (!createAllowed.value) return;
+
 	const values = getEditsAsNewItem();
 
 	conflicts.value = null;

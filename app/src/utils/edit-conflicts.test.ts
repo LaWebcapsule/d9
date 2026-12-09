@@ -322,6 +322,21 @@ describe('getNewItemValues', () => {
 			title: 'Mine',
 		});
 	});
+
+	test('only copies related items the user is allowed to create', () => {
+		useUserStore().currentUser = { role: { id: 'editor', admin_access: false } } as any;
+
+		usePermissionsStore().permissions = [
+			{ role: 'editor', collection: 'articles', action: 'create', permissions: {}, fields: ['*'] },
+		] as any;
+
+		// The new translation was created in the form, the loaded ones can't be copied
+		expect(getNewItemValues('articles', loaded, edits, { translations: loadedTranslations })).toEqual({
+			title: 'Mine',
+			author: 'u1',
+			translations: { create: [{ languages_code: 'fr', body: 'Nouveau' }], update: [], delete: [] },
+		});
+	});
 });
 
 describe('getLoadedLists', () => {

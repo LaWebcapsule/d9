@@ -24,7 +24,7 @@ import { validateItemConditions } from '@/utils/validate-item-conditions';
 import { useCollection } from '@wbce-d9/composables';
 import { getEndpoint } from '@wbce-d9/utils';
 import { AxiosResponse } from 'axios';
-import { cloneDeep, mergeWith } from 'lodash';
+import { cloneDeep, mergeWith, pick } from 'lodash';
 import { computed, ComputedRef, isRef, Ref, ref, unref, watch } from 'vue';
 import { usePermissions } from './use-permissions';
 import { Field, Query, Relation } from '@wbce-d9/types';
@@ -116,6 +116,17 @@ export function useItem(
 	const defaultValues = getDefaultValuesFromFields(fieldsWithPermissions);
 
 	watch([collection, primaryKey, ...(isRef(query) ? [query] : [])], refresh, { immediate: true });
+
+	// The base of a field that isn't edited anymore (eg. the edits were discarded) doesn't apply to later edits of it
+	watch(
+		() => Object.keys(edits.value).join(','),
+		() => {
+			const fields = Object.keys(onlyIfOverrides.value);
+			const edited = fields.filter((field) => field in edits.value);
+
+			if (edited.length !== fields.length) onlyIfOverrides.value = pick(onlyIfOverrides.value, edited);
+		}
+	);
 
 	return {
 		edits,

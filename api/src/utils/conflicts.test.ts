@@ -2,6 +2,7 @@ import type { SchemaOverview } from '@wbce-d9/types';
 import { sha256Digest, toArray } from '@wbce-d9/utils';
 import type { Knex } from 'knex';
 import knex from 'knex';
+import { cloneDeep } from 'lodash-es';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import emitter from '../emitter.js';
 import { ConflictException, ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
@@ -1151,6 +1152,53 @@ describe('edit conflicts', () => {
 
 			expect(existing).toBeInstanceOf(ForbiddenException);
 			expect(missing).toBeInstanceOf(ForbiddenException);
+		});
+
+		it('counts conditional deletions in validation rules, whatever the primary key of the items', async () => {
+			const codeSchema = cloneDeep(schema);
+			codeSchema.collections['articles_translations']!.primary = 'languages_code';
+
+			const editor = new ItemsService('articles', {
+				knex: db,
+				schema: codeSchema,
+				accountability: {
+					role: 'editor',
+					admin: false,
+					user: admin.user,
+					permissions: [
+						permission('articles', 'read'),
+						{ ...permission('articles', 'update'), validation: { 'count(translations)': { _lte: 1 } } },
+						permission('articles_translations', 'read'),
+						permission('articles_translations', 'delete'),
+					],
+				} as any,
+			});
+
+			await editor.updateOne(
+				1,
+				{
+					translations: {
+						create: [],
+						update: [],
+						delete: [{ languages_code: 'de', $__meta: { onlyIf: { body: { _eq: 'Deutsch' } } } }],
+					},
+				},
+				{ emitEvents: false }
+			);
+
+			expect(await db('articles_translations')).toMatchObject([{ languages_code: 'en' }]);
+		});
+
+		it('keeps the permission error of a user who cannot update the item when there are conflicts', async () => {
+			const reader = editorService([permission('articles', 'read')]);
+
+			await expect(
+				reader.updateOne(
+					1,
+					{ title: 'Mine', $__meta: { onlyIf: { title: { _eq: 'Changed' } } } },
+					{ emitEvents: false }
+				)
+			).rejects.toBeInstanceOf(ForbiddenException);
 		});
 
 		it('checks access to update the item after the conditions', async () => {

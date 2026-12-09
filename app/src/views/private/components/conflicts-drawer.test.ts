@@ -227,4 +227,14 @@ describe('unavailable items', () => {
 		expect(wrapper.text()).toContain('item unavailable');
 		expect(wrapper.find('v-button-stub').attributes('disabled')).toBe('true');
 	});
+
+	test('only offer a new item from the changes to users who can create items', async () => {
+		const wrapper = await mountUnavailable({}, []);
+
+		expect(wrapper.find('.create-new').exists()).toBe(false);
+
+		await wrapper.setProps({ canCreate: true });
+
+		expect(wrapper.find('v-button-stub.create-new').exists()).toBe(true);
+	});
 });

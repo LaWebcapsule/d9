@@ -364,6 +364,10 @@ function getNewListValues(
 
 	const create: Record<string, any>[] = [];
 
+	// Copies of the related items need permission to create them, the API would reject the whole new item otherwise
+	const canCreateRelated =
+		useUserStore().isAdmin || !!usePermissionsStore().getPermissionsForUser(relatedCollection, 'create');
+
 	for (const item of loadedItems) {
 		const key = item[relatedPrimaryKeyField];
 		if (removed.has(String(key))) continue;
@@ -371,7 +375,7 @@ function getNewListValues(
 		const index = updates.findIndex((update) => String(update[relatedPrimaryKeyField]) === String(key));
 		const [itemEdits] = index === -1 ? [{}] : updates.splice(index, 1);
 
-		create.push(withoutLink(getNewItemValues(relatedCollection, item, itemEdits ?? {})));
+		if (canCreateRelated) create.push(withoutLink(getNewItemValues(relatedCollection, item, itemEdits ?? {})));
 	}
 
 	create.push(...(alterations['create'] ?? []).map(withoutLink));
