@@ -62,7 +62,7 @@
 		"@fullcalendar/interaction": "6.1.20",
 		"@fullcalendar/list": "6.1.20",
 		"@fullcalendar/timegrid": "6.1.20",
-		"@intlify/core-base": "11.4.18",
+		"@intlify/core-base": "11.4.22",
 		"@joeattardi/emoji-button": "4.6.4",
 		"@mapbox/mapbox-gl-draw": "1.4.1",
 		"@mapbox/mapbox-gl-draw-static-mode": "1.0.1",
