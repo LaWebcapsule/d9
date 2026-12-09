@@ -101,10 +101,15 @@ export class MailService {
 
 		return {
 			projectName: projectInfo?.project_name || 'd9',
-			projectColor: projectInfo?.project_color || '#546e7a',
+			// Rendered inside a style attribute, where escaping doesn't stop CSS injection: only a hex color is used
+			projectColor: isHexColor(projectInfo?.project_color) ? projectInfo.project_color : '#546e7a',
 			projectLogo: getProjectLogoURL(projectInfo?.project_logo),
 			projectUrl: projectInfo?.project_url || '',
 		};
+
+		function isHexColor(color: unknown): boolean {
+			return typeof color === 'string' && /^#([a-f\d]{3,4}|([a-f\d]{2}){3,4})$/i.test(color);
+		}
 
 		function getProjectLogoURL(logoID?: string) {
 			const projectLogoUrl = new Url(env['PUBLIC_URL']);

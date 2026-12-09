@@ -60,6 +60,34 @@ describe('Services / Mail / templates', () => {
 		expect(await render('base', { projectName: 'Acme' })).toContain('Acme Email Service');
 	});
 
+	test('escapes the project values in the base layout but keeps the body html raw', async () => {
+		const html = await render('base', {
+			projectName: '<script>alert(1)</script>"',
+			projectColor: 'red" onmouseover="alert(1)',
+			projectLogo: 'x" onerror="alert(1)',
+			url: 'https://example.com/?a=1&b="2"',
+			html: '<p class="body">Hello</p>',
+		});
+
+		expect(html).not.toContain('<script>');
+		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;&#34; Email Service');
+		expect(html).toContain('background-color:red&#34; onmouseover=&#34;alert(1);');
+		expect(html).toContain('src="x&#34; onerror=&#34;alert(1)"');
+		expect(html).toContain('href="https://example.com/?a=1&amp;b=&#34;2&#34;"');
+		expect(html).toContain('<p class="body">Hello</p>');
+	});
+
+	test.each(['password-reset', 'user-invitation', 'user-registration'])(
+		'escapes the project values in the "%s" template',
+		async (name) => {
+			const html = await render(name, { projectName: '<b>Acme</b>', url: 'https://example.com/" onclick="x' });
+
+			expect(html).not.toContain('<b>Acme</b>');
+			expect(html).toContain('&lt;b&gt;Acme&lt;/b&gt;');
+			expect(html).toContain('href="https://example.com/&#34; onclick=&#34;x"');
+		}
+	);
+
 	test('renders templates in subfolders and names containing a dot', async () => {
 		expect(await render('sub/nested')).toBe('NESTED');
 		expect(await render('my.tpl')).toBe('DOTTED');
@@ -69,6 +97,30 @@ describe('Services / Mail / templates', () => {
 		'rejects "%s" as a missing template',
 		async (name) => {
 			await expect(render(name)).rejects.toThrow(new InvalidPayloadException(`Template "${name}" doesn't exist.`));
+		}
+	);
+});
+
+describe('Services / Mail / project color', () => {
+	const send = async (project_color: unknown) => {
+		const db = knex.default({ client: MockClient });
+		createTracker(db).on.select('directus_settings').response({ project_color });
+		const service = new MailService({ knex: db, schema: {} as SchemaOverview });
+		const sent = await service.send<{ html: string }>({ to: 'a@example.com', template: { name: 'base', data: {} } });
+		return sent.html;
+	};
+
+	test.each(['#6644FF', '#64f', '#6644ff80'])('uses the hex project color %s', async (color) => {
+		expect(await send(color)).toContain(`background-color:${color};`);
+	});
+
+	test.each(['red;background:url(https://example.com/x)', 'red', 'rgb(0,0,0)', '#12345', null])(
+		'falls back to the default color for the project color %s',
+		async (color) => {
+			const html = await send(color);
+
+			expect(html).not.toContain('example.com/x');
+			expect(html).toContain('background-color:#546e7a;');
 		}
 	);
 });
