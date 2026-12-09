@@ -276,11 +276,15 @@ function getChangedBy(conflict: EditConflict) {
 
 	if (!lastChange?.timestamp) return null;
 
+	// An invalid date stored in the database can't be formatted
+	const timestamp = new Date(lastChange.timestamp);
+	if (Number.isNaN(timestamp.getTime())) return null;
+
 	const user = lastChange.user ? users.value[lastChange.user] : undefined;
 
 	return t(lastChange.deleted ? 'edit_conflicts.deleted_by' : 'edit_conflicts.changed_by', {
 		user: user ? userName(user) : t('unknown_user'),
-		time: localizedFormatDistance(new Date(lastChange.timestamp), new Date(), { addSuffix: true }),
+		time: localizedFormatDistance(timestamp, new Date(), { addSuffix: true }),
 	});
 }
 

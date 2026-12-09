@@ -308,15 +308,16 @@ export function getNewItemValues(
 
 	const strippedEdits = stripMeta(collection, edits);
 
+	// The form for the new item can't change fields the user isn't allowed to create, the API would reject them
 	for (const [field, value] of Object.entries(strippedEdits)) {
 		if (field === primaryKeyField || fieldsStore.getField(collection, field)?.type === 'alias') continue;
-		values[field] = value;
+		if (canCreate(field)) values[field] = value;
 	}
 
 	const listFields = new Set([...Object.keys(strippedEdits), ...Object.keys(loadedLists)]);
 
 	for (const field of listFields) {
-		if (fieldsStore.getField(collection, field)?.type !== 'alias') continue;
+		if (fieldsStore.getField(collection, field)?.type !== 'alias' || !canCreate(field)) continue;
 
 		const list = getNewListValues(collection, field, strippedEdits[field], loadedLists[field] ?? []);
 		if (list) values[field] = list;
@@ -423,7 +424,8 @@ export function walkEdits(
  */
 export function resolveEditConflicts(options: {
 	collection: string;
-	primaryKey: string | number;
+	/** `null` for a singleton that doesn't exist yet */
+	primaryKey: string | number | null;
 	edits: Record<string, any>;
 	rootOnlyIf: OnlyIf;
 	conflicts: EditConflict[];
@@ -442,7 +444,7 @@ export function resolveEditConflicts(options: {
 		const choice = choices[index] ?? 'mine';
 		const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(conflict.collection)?.field;
 
-		if (conflict.collection === collection && isSameKey(conflict.key, primaryKey)) {
+		if (conflict.collection === collection && primaryKey !== null && isSameKey(conflict.key, primaryKey)) {
 			if (conflict.type !== 'changed' || !conflict.field) return;
 
 			applyFieldChoice(edits, rootOnlyIf, conflict.field, choice, conflict.current);

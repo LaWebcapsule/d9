@@ -444,6 +444,8 @@ condition are not checked. Without conditions, the last update wins.
 - The Data Studio sends conditions on the item page of the Content module, including the items edited in its relational
   interfaces. Other pages, like users, files, roles, settings and batch editing, save without conditions, so the last
   save wins there.
+- On Oracle, changes to nested items can already be saved when the API responds with `409`, as nested transactions
+  aren't rolled back there. Check the current item before saving again.
 
 :::
 

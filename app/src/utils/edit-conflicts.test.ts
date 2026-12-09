@@ -295,7 +295,7 @@ describe('getNewItemValues', () => {
 		expect(getNewItemValues('articles', loaded, { title: 'Mine' })).toEqual({ title: 'Mine', author: 'u1' });
 	});
 
-	test('only keeps loaded values of fields the user is allowed to create', () => {
+	test('only keeps loaded values and edits of fields the user is allowed to create', () => {
 		useUserStore().currentUser = { role: { id: 'editor', admin_access: false } } as any;
 
 		usePermissionsStore().permissions = [
@@ -303,6 +303,10 @@ describe('getNewItemValues', () => {
 		] as any;
 
 		expect(getNewItemValues('articles', loaded, {})).toEqual({ title: 'Title' });
+
+		expect(getNewItemValues('articles', loaded, edits, { translations: loadedTranslations })).toEqual({
+			title: 'Mine',
+		});
 	});
 });
 

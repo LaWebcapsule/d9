@@ -337,6 +337,7 @@ class OASSpecsService implements SpecificationSubService {
 					{ type: 'array', items: changes },
 					{
 						type: 'object',
+						additionalProperties: false,
 						required: ['keys', 'data'],
 						properties: {
 							keys: { type: 'array', items: { oneOf: [{ type: 'integer' }, { type: 'string' }] } },
@@ -345,6 +346,7 @@ class OASSpecsService implements SpecificationSubService {
 					},
 					{
 						type: 'object',
+						additionalProperties: false,
 						required: ['query', 'data'],
 						properties: { query: { $ref: '#/components/schemas/Query' }, data: changes },
 					},

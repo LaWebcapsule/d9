@@ -441,6 +441,39 @@ describe('Edit conflicts', () => {
 		});
 	});
 
+	test('resolves nested conflicts of a singleton that does not exist yet', async () => {
+		const nestedConflict = { ...conflict, collection: 'test_authors', key: 5, field: 'name', current: 'Theirs' };
+
+		vi.mocked(api.patch).mockRejectedValueOnce({
+			response: {
+				status: 409,
+				data: { errors: [{ message: 'Conflict', extensions: { code: 'CONFLICT', conflicts: [nestedConflict] } }] },
+			},
+		});
+
+		vi.mocked(api.patch).mockResolvedValueOnce({ data: { data: { id: 1, title: 'Mine', status: 'draft' } } });
+
+		useFieldsStore().fields = fields;
+
+		vi.mocked(useCollection).mockReturnValue({
+			info: computed(() => ({ collection: 'test', meta: { singleton: true, archive_field: null } })),
+			primaryKeyField: computed(() => primaryKeyField),
+			fields: computed(() => fields),
+		} as any);
+
+		// The API responds with the default values of a singleton that doesn't exist
+		vi.mocked(api.get).mockResolvedValue({ data: { data: { id: null, status: 'draft' } } });
+
+		const { edits, save, resolveConflicts } = useItem(ref('test'), ref(null), {}, { detectConflicts: true });
+		await flushPromises();
+
+		edits.value = { title: 'Mine' };
+		await save().catch(() => undefined);
+		await resolveConflicts(['mine']);
+
+		expect(api.patch).toHaveBeenCalledTimes(2);
+	});
+
 	test('keeping their version drops the field from the edits and shows their value', async () => {
 		vi.mocked(api.patch).mockRejectedValueOnce(conflictError);
 

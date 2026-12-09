@@ -256,10 +256,11 @@ export function useItem(
 	 * Apply the choices for the reported conflicts to the edits and save again
 	 */
 	async function resolveConflicts(choices: ConflictChoice[]) {
-		// Singletons don't have the primary key in the route
-		const key = isSingle.value ? loadedItem.value?.[primaryKeyField.value?.field ?? ''] : primaryKey.value;
+		if (!conflicts.value) return;
 
-		if (!conflicts.value || key === null || key === undefined) return;
+		// Singletons don't have the primary key in the route. One that doesn't exist yet can only have conflicts in
+		// its nested items.
+		const key = isSingle.value ? loadedItem.value?.[primaryKeyField.value?.field ?? ''] ?? null : primaryKey.value;
 
 		const resolved = resolveEditConflicts({
 			collection: collection.value,

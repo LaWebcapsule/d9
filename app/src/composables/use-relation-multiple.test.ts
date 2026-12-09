@@ -591,9 +591,29 @@ describe('edit conflict base hashes', () => {
 			{
 				id: 2,
 				name: 'second',
-				facility: 1,
 				$__meta: { onlyIf: { name: { _sha256: sha256Digest('test2') }, facility: { _sha256: sha256Digest(1) } } },
 			},
+		]);
+	});
+
+	test('stages the removal of a loaded item that was edited', async () => {
+		const wrapper = mount(TestComponent, {
+			props: { relation: relationO2M, value: [], id: 1 },
+			global: detectConflicts,
+		});
+
+		await flushPromises();
+
+		wrapper.vm.update({ id: 2, name: 'edited' });
+
+		// The displayed item doesn't contain the link the conditions are based on, so it isn't taken as a newly
+		// added item
+		expect(wrapper.vm.displayItems[1]).not.toHaveProperty('facility');
+
+		wrapper.vm.remove(wrapper.vm.displayItems[1]);
+
+		expect(wrapper.vm.value.delete).toEqual([
+			expect.objectContaining({ id: 2, $__meta: expect.objectContaining({ onlyIf: expect.any(Object) }) }),
 		]);
 	});
 

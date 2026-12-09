@@ -30,8 +30,8 @@ patch:
     operators are `_sha256`, the SHA-256 digest of the value the changes are based on, and `_eq`, the value itself.
     Items in a nested `delete` list can be objects of the primary key and `$__meta` to check them before deleting. If
     any of the conditions isn't met, or an item with conditions doesn't exist anymore or can't be read, nothing is saved
-    and the API responds with 409 CONFLICT. Conditions on fields that can't be read are rejected with 403. Not supported
-    by GraphQL.
+    and the API responds with 409 CONFLICT (on Oracle, changes to nested items can already be saved). Conditions on
+    fields that can't be read are rejected with 403. Not supported by GraphQL.
   tags:
     - Items
   operationId: updateItem

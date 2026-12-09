@@ -80,6 +80,7 @@ patch:
               items:
                 type: object
             - type: object
+              additionalProperties: false
               required:
                 - keys
                 - data
@@ -93,6 +94,7 @@ patch:
                 data:
                   type: object
             - type: object
+              additionalProperties: false
               required:
                 - query
                 - data
@@ -135,6 +137,7 @@ delete:
                   - type: integer
                   - type: string
             - type: object
+              additionalProperties: false
               required:
                 - keys
               properties:
@@ -145,6 +148,7 @@ delete:
                       - type: integer
                       - type: string
             - type: object
+              additionalProperties: false
               required:
                 - query
               properties:

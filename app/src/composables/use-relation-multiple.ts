@@ -49,6 +49,8 @@ export function useRelationMultiple(
 	const detectConflicts = useDetectConflicts();
 	const loading = ref(false);
 	const fetchedItems = ref<Record<string, any>[]>([]);
+	// The links of the loaded items to this item, by their primary key, for the conditions of their changes
+	let loadedParentKeys = new Map<string, unknown>();
 	const existingItemCount = ref(0);
 
 	const { cleanItem, getPage, isLocalItem, getItemEdits, isEmpty } = useUtil();
@@ -333,7 +335,16 @@ export function useRelationMultiple(
 			const info = relation.value;
 			if (!detectConflicts || !info) return key;
 
-			return withDeleteConditions(getTargetCollection(info), getTargetPKField(info), getFetchedItem(key), key);
+			const fetchedItem = getFetchedItem(key);
+			const parentField = info.reverseJunctionField.field;
+
+			// With the link to this item, removing an item someone else linked to another item is a conflict too
+			const original =
+				fetchedItem && loadedParentKeys.has(String(key))
+					? { ...fetchedItem, [parentField]: loadedParentKeys.get(String(key)) }
+					: fetchedItem;
+
+			return withDeleteConditions(getTargetCollection(info), getTargetPKField(info), original, key);
 		}
 
 		/**
@@ -355,7 +366,11 @@ export function useRelationMultiple(
 			const parentField = info.reverseJunctionField.field;
 
 			if (!(parentField in entry)) {
-				const parentCondition = getOnlyIf(getTargetCollection(info), original, [parentField]);
+				const key = String(entry[getTargetPKField(info)]);
+
+				const parentCondition = loadedParentKeys.has(key)
+					? getOnlyIf(getTargetCollection(info), { [parentField]: loadedParentKeys.get(key) }, [parentField])
+					: {};
 
 				if (Object.keys(parentCondition).length > 0) {
 					result[META_KEY] = { onlyIf: { ...result[META_KEY]?.onlyIf, ...parentCondition } };
@@ -445,7 +460,10 @@ export function useRelationMultiple(
 		if (relation.value.sortField) fields.add(relation.value.sortField);
 
 		// The base of the condition on the link to the item, see `withConditions`
-		if (detectConflicts) fields.add(reverseJunctionField);
+		// The base of the condition on the link to this item, see `withConditions`. Kept out of the displayed items
+		// if the list doesn't show it: a link in an item tells that it was newly added to the list.
+		const loadParentKeys = detectConflicts && !fields.has(reverseJunctionField);
+		if (loadParentKeys) fields.add(reverseJunctionField);
 
 		try {
 			loading.value = true;
@@ -469,7 +487,14 @@ export function useRelationMultiple(
 					},
 				});
 
-				fetchedItems.value = response.data.data;
+				const items: Record<string, any>[] = response.data.data;
+				const targetPKField = getTargetPKField(relation.value);
+
+				loadedParentKeys = new Map(
+					items.map((item) => [String(item[targetPKField]), item[reverseJunctionField]] as const)
+				);
+
+				fetchedItems.value = loadParentKeys ? items.map(({ [reverseJunctionField]: _link, ...item }) => item) : items;
 			}
 		} catch (err: any) {
 			unexpectedError(err);

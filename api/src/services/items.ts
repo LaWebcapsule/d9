@@ -20,7 +20,13 @@ import type {
 	PrimaryKey,
 } from '../types/index.js';
 import type { ItemConditions } from '../utils/conflicts.js';
-import { META_KEY, detectConflicts, extractOnlyIf, withoutUnavailable } from '../utils/conflicts.js';
+import {
+	META_KEY,
+	detectConflicts,
+	extractOnlyIf,
+	validateConditionFields,
+	withoutUnavailable,
+} from '../utils/conflicts.js';
 import getASTFromQuery from '../utils/get-ast-from-query.js';
 import { validateKeys } from '../utils/validate-keys.js';
 import { AuthorizationService } from './authorization.js';
@@ -659,7 +665,9 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		// conflict, not a permission error
 		let payloadWithPresets = onlyIf ? payloadAfterHooks : await authorize(this.knex, keys);
 
-		if (opts.preMutationException) {
+		// Errors found before the mutation (eg. a unique email) may only be reported to users who are allowed to
+		// make it, otherwise they would tell what exists
+		if (opts.preMutationException && !onlyIf) {
 			throw opts.preMutationException;
 		}
 
@@ -690,6 +698,8 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				}
 
 				payloadWithPresets = await authorize(trx, keys);
+
+				if (opts.preMutationException) throw opts.preMutationException;
 			}
 
 			const {
@@ -965,15 +975,9 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			await authorizationService.checkAccess('delete', this.collection, keys);
 		};
 
-		// With conditions, access is checked after the conditions: items that were deleted or can't be read are a
-		// conflict, not a permission error
-		if (conditionalItems.length === 0) await authorize(this.knex, keys);
+		const emitFilter = async (knex: Knex, keys: PrimaryKey[]) => {
+			if (opts.emitEvents === false) return;
 
-		if (opts.preMutationException) {
-			throw opts.preMutationException;
-		}
-
-		if (opts.emitEvents !== false) {
 			await emitter.emitFilter(
 				this.eventScope === 'items' ? ['items.delete', `${this.collection}.items.delete`] : `${this.eventScope}.delete`,
 				keys,
@@ -981,11 +985,23 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 					collection: this.collection,
 				},
 				{
-					database: this.knex,
+					database: knex,
 					schema: this.schema,
 					accountability: this.accountability,
 				}
 			);
+		};
+
+		// With conditions, access is checked after the conditions: items that were deleted or can't be read are a
+		// conflict, not a permission error. Errors and filters (eg. flows sending mails) only follow the access check.
+		if (conditionalItems.length === 0) {
+			await authorize(this.knex, keys);
+
+			if (opts.preMutationException) {
+				throw opts.preMutationException;
+			}
+
+			await emitFilter(this.knex, keys);
 		}
 
 		await this.knex.transaction(async (trx) => {
@@ -1010,6 +1026,16 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				if (keys.length === 0) return;
 
 				await authorize(trx, keys);
+
+				if (opts.preMutationException) throw opts.preMutationException;
+
+				// The mutation that started the tree reports the conflicts and rolls back, nothing to delete or notify
+				if (found.length > 0) {
+					keys = [];
+					return;
+				}
+
+				await emitFilter(trx, keys);
 			}
 
 			await trx(this.collection).whereIn(primaryKeyField, keys).delete();
@@ -1118,8 +1144,13 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			return await this.updateOne(record[primaryKeyField], data, opts);
 		}
 
+		const { onlyIf } = extractOnlyIf(data);
+
 		// The item the conditions are based on is gone, a new one would only contain the changes
-		if (extractOnlyIf(data).onlyIf) {
+		if (onlyIf) {
+			// Same checks as for an existing item, so the response doesn't tell whether the singleton exists
+			validateConditionFields(this.schema, this.accountability, this.collection, Object.keys(onlyIf));
+
 			throw new ConflictException([{ collection: this.collection, key: null, action: 'update', type: 'unavailable' }]);
 		}
 

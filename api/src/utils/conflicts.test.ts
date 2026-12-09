@@ -1021,6 +1021,63 @@ describe('edit conflicts', () => {
 			expect(await update(1)).toEqual(await update(999));
 		});
 
+		it('reports errors found before the update only to users allowed to make it', async () => {
+			const error = new InvalidPayloadException('Email is already in use');
+			const update = { title: 'Mine', $__meta: { onlyIf: {} } };
+
+			const reader = editorService([permission('articles', 'read')]);
+
+			await expect(
+				reader.updateOne(1, update, { emitEvents: false, preMutationException: error })
+			).rejects.toBeInstanceOf(ForbiddenException);
+
+			const editor = editorService([permission('articles', 'read'), permission('articles', 'update')]);
+
+			await expect(editor.updateOne(1, update, { emitEvents: false, preMutationException: error })).rejects.toBe(error);
+		});
+
+		it('only runs delete filters for conditional deletions the user is allowed to make', async () => {
+			const filter = vi.fn((keys: unknown) => keys);
+			emitter.onFilter('articles_translations.items.delete', filter);
+
+			try {
+				const editor = editorService([
+					permission('articles', 'read'),
+					permission('articles', 'update'),
+					permission('articles_translations', 'read'),
+				]);
+
+				await expect(
+					editor.updateOne(1, {
+						translations: {
+							create: [],
+							update: [],
+							delete: [{ id: 10, $__meta: { onlyIf: { body: { _eq: 'English' } } } }],
+						},
+					})
+				).rejects.toBeInstanceOf(ForbiddenException);
+
+				expect(filter).not.toHaveBeenCalled();
+				expect(await db('articles_translations')).toHaveLength(2);
+			} finally {
+				emitter.offFilter('articles_translations.items.delete', filter);
+			}
+		});
+
+		it('does not tell users who cannot read a singleton whether it exists', async () => {
+			const reader = editorService([permission('articles', 'update'), permission('articles', 'create')]);
+			const update = { title: 'Mine', $__meta: { onlyIf: {} } };
+
+			const existing = await reader.upsertSingleton(update, { emitEvents: false }).catch((error) => error);
+
+			await db('articles').delete();
+
+			const missing = await reader.upsertSingleton(update, { emitEvents: false }).catch((error) => error);
+
+			expect(existing).toBeInstanceOf(ForbiddenException);
+			expect(missing).toBeInstanceOf(ForbiddenException);
+		});
+
 		it('checks access to update the item after the conditions', async () => {
 			const editor = editorService([
 				permission('articles', 'read'),

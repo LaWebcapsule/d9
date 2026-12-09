@@ -208,7 +208,7 @@ export function isUnavailable(conflicts: Conflict[] | undefined, collection: str
  * Only fields that are returned as they are stored can be compared. Users who aren't allowed to read a field get
  * the same error for unknown fields, so the errors don't tell which fields exist or which ones are sensitive.
  */
-function validateConditionFields(
+export function validateConditionFields(
 	schema: SchemaOverview,
 	accountability: Accountability | null,
 	collection: string,
