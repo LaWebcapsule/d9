@@ -1,5 +1,27 @@
 # @wbce-d9/app
 
+## 11.5.1
+
+### Patch Changes
+
+- [#552](https://github.com/LaWebcapsule/d9/pull/552)
+  [`fb931fe`](https://github.com/LaWebcapsule/d9/commit/fb931fe15f60f7fe69a775114db0c8d0c7d2234c) - security: Fixed
+  stored cross-site scripting through the project color (GHSA-788p-cvgf-q973): the app wrote `project_color` unescaped
+  into the markup of its generated favicon. The favicon now only uses a hex color, from the project color or else from
+  `--primary`, and falls back to the default purple otherwise. The login page applies the same rule before deriving its
+  colors, so an invalid color no longer breaks it. The `project_color` system field also gets a validation rule, so
+  saving the settings with a `project_color` that isn't a hex color (`#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`) is
+  refused.
+
+- [#554](https://github.com/LaWebcapsule/d9/pull/554)
+  [`395ce45`](https://github.com/LaWebcapsule/d9/commit/395ce45bca21c38b0506143abd55439c96a5f1d2) - security: the
+  recommended app permissions no longer let a role change the creator or the shared item of its shares
+  (GHSA-7h45-q5jx-7r87, CVE-2026-129239, CVE-2025-24353, GHSA-475w-4rwx-54gv) (GHSA-7h45-q5jx-7r87 / CVE-2026-129239).
+  Existing roles are not updated: the role page shows a warning when a role is affected, with the steps to fix it.
+
+  The recommended create permission of shares no longer includes the fields set by the system (id, times_used,
+  date_created, user_created).
+
 ## 11.5.0
 
 ### Minor Changes

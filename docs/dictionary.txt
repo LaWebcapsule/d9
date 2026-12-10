@@ -115,6 +115,7 @@ CloudSQL
 CMS
 CockroachDB
 CodeDeploy
+CodeRabbit
 CommonJS
 composable
 composables

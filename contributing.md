@@ -76,6 +76,26 @@ There is no license agreement: contributions are under the GPLv3 license. Every 
 (`git commit -s`) to certify the [Developer Certificate of Origin](https://developercertificate.org/), which states that
 you wrote the change or have the right to submit it under the project's license.
 
+#### AI-Assisted Contributions
+
+More and more contributions are generated with AI. They are usually relevant, and they are welcome! However, they also
+tend to share the same flaws: they overlook some of the repository's structures, such as cache handling, permissions or
+rate limiters. They also take longer to review than fully human-written contributions. To keep reviewing them
+sustainable, this repository relies on two mechanisms:
+
+1. **AI first-pass review.** Every Pull Request first gets a review from an AI tool. This review is advisory only:
+   contributors are free to dismiss its comments. We are currently testing [CodeRabbit](https://www.coderabbit.ai/)
+   for this.
+2. **Direct edits by maintainers.** When an AI-generated contribution runs into the usual AI pitfalls and maintainers
+   expect that several review rounds would be needed, they may directly change the content of the Pull Request, and
+   will explain what they changed and why. The more a contributor takes part in the project, the less likely this is to
+   happen. Contributors remain credited as authors. Please keep
+   [Allow edits from maintainers](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/allowing-changes-to-a-pull-request-branch-created-from-a-fork)
+   enabled on your Pull Request.
+
+Neither mechanism replaces human review: every Pull Request still needs a maintainer's approval and a passing CI before
+being merged.
+
 #### Bug Fixes
 
 We treat Issues on the main repo as actionable items we want to get done. This also means that we welcome PRs for any
