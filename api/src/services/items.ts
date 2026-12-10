@@ -10,7 +10,7 @@ import runAST from '../database/run-ast.js';
 import emitter from '../emitter.js';
 import env from '../env.js';
 import { translateDatabaseError } from '../exceptions/database/translate.js';
-import { ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
+import { ConflictException, ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
 import type {
 	AbstractService,
 	AbstractServiceOptions,
@@ -19,6 +19,15 @@ import type {
 	MutationOptions,
 	PrimaryKey,
 } from '../types/index.js';
+import type { Conflict, ItemConditions } from '../utils/conflicts.js';
+import {
+	META_KEY,
+	detectConflicts,
+	extractOnlyIf,
+	validateConditionFields,
+	withConflictsFirst,
+	withoutUnavailable,
+} from '../utils/conflicts.js';
 import getASTFromQuery from '../utils/get-ast-from-query.js';
 import { validateKeys } from '../utils/validate-keys.js';
 import { AuthorizationService } from './authorization.js';
@@ -28,6 +37,19 @@ export type QueryOptions = {
 	stripNonRequested?: boolean;
 	permissionsAction?: PermissionsAction;
 	emitEvents?: boolean;
+	/**
+	 * Lock the read rows until the transaction of the service's knex instance finishes, so they can't be
+	 * changed in between reading and writing them. Only applies to the items of the collection itself.
+	 */
+	forUpdate?: boolean;
+};
+
+export type DeleteOptions = MutationOptions & {
+	/**
+	 * Conditions the current values of items have to meet for them to be deleted. Items with conditions that
+	 * don't exist anymore, or can't be read, are reported as a conflict, even when they aren't part of the keys.
+	 */
+	deleteConditions?: ItemConditions[] | undefined;
 };
 
 export type MutationTracker = {
@@ -109,14 +131,20 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			.filter((field) => field.alias === true)
 			.map((field) => field.field);
 
-		const payload: AnyItem = cloneDeep(data);
+		// Conditions only apply to existing items
+		const payload: AnyItem = cloneDeep(extractOnlyIf(data).data);
 		const nestedActionEvents: ActionEventParams[] = [];
+
+		// Nested mutations collect their conflicts in the list of the mutation that started the tree, which
+		// reports them all at once and so rolls back everything
+		const conflicts = opts.conflicts ?? [];
+		const nestedOpts: MutationOptions = { ...opts, conflicts };
 
 		// By wrapping the logic in a transaction, we make sure we automatically roll back all the
 		// changes in the DB if any of the parts contained within throws an error. This also means
 		// that any errors thrown in any nested relational changes will bubble up and cancel the whole
 		// update tree
-		const primaryKey: PrimaryKey = await this.knex.transaction(async (trx) => {
+		const transaction = this.knex.transaction<PrimaryKey>(async (trx) => {
 			// We're creating new services instances so they can use the transaction as their Knex interface
 			const payloadService = new PayloadService(this.collection, {
 				accountability: this.accountability,
@@ -162,13 +190,13 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				payload: payloadWithM2O,
 				revisions: revisionsM2O,
 				nestedActionEvents: nestedActionEventsM2O,
-			} = await payloadService.processM2O(payloadWithPresets, opts);
+			} = await payloadService.processM2O(payloadWithPresets, nestedOpts);
 
 			const {
 				payload: payloadWithA2O,
 				revisions: revisionsA2O,
 				nestedActionEvents: nestedActionEventsA2O,
-			} = await payloadService.processA2O(payloadWithM2O, opts);
+			} = await payloadService.processA2O(payloadWithM2O, nestedOpts);
 
 			const payloadWithoutAliases = pick(payloadWithA2O, without(fields, ...aliases));
 			const payloadWithTypeCasting = await payloadService.processValues('create', payloadWithoutAliases);
@@ -209,7 +237,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			const { revisions: revisionsO2M, nestedActionEvents: nestedActionEventsO2M } = await payloadService.processO2M(
 				payload,
 				primaryKey,
-				opts
+				nestedOpts
 			);
 
 			nestedActionEvents.push(...nestedActionEventsM2O);
@@ -264,7 +292,15 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				}
 			}
 
+			if (!opts.conflicts && conflicts.length > 0) {
+				throw new ConflictException(conflicts);
+			}
+
 			return primaryKey;
+		});
+
+		const primaryKey = await transaction.catch((error) => {
+			throw withConflictsFirst(error, opts.conflicts ? [] : conflicts);
 		});
 
 		if (opts.emitEvents !== false) {
@@ -399,6 +435,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			knex: this.knex,
 			// GraphQL requires relational keys to be returned regardless
 			stripNonRequested: opts?.stripNonRequested !== undefined ? opts.stripNonRequested : true,
+			forUpdate: opts?.forUpdate,
 		});
 
 		if (records === null) {
@@ -517,8 +554,14 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 
 		const keys: PrimaryKey[] = [];
 
+		// Sent once the whole batch is saved: an item can be written before a later one reports a conflict
+		const actionEvents: ActionEventParams[] = [];
+
+		// Report the conflicts of all items together
+		const conflicts = opts.conflicts ?? [];
+
 		try {
-			await this.knex.transaction(async (trx) => {
+			const transaction = this.knex.transaction(async (trx) => {
 				const service = new ItemsService(this.collection, {
 					accountability: this.accountability,
 					knex: trx,
@@ -527,10 +570,31 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 
 				for (const item of data) {
 					if (!item[primaryKeyField]) throw new InvalidPayloadException(`Item in update misses primary key.`);
-					const combinedOpts = Object.assign({ autoPurgeCache: false }, opts);
+
+					const combinedOpts = Object.assign({ autoPurgeCache: false }, opts, {
+						conflicts,
+						bypassEmitAction: (params: ActionEventParams) => actionEvents.push(params),
+					});
+
 					keys.push(await service.updateOne(item[primaryKeyField]!, omit(item, primaryKeyField), combinedOpts));
 				}
+
+				if (!opts.conflicts && conflicts.length > 0) {
+					throw new ConflictException(conflicts);
+				}
 			});
+
+			await transaction.catch((error) => {
+				throw withConflictsFirst(error, opts.conflicts ? [] : conflicts);
+			});
+
+			for (const actionEvent of actionEvents) {
+				if (opts.bypassEmitAction) {
+					opts.bypassEmitAction(actionEvent);
+				} else {
+					emitter.emitAction(actionEvent.event, actionEvent.meta, actionEvent.context);
+				}
+			}
 		} finally {
 			if (this.cache && env['CACHE_AUTO_PURGE'] && opts.autoPurgeCache !== false) {
 				await this.cache.clear();
@@ -562,14 +626,12 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			.filter((field) => field.alias === true)
 			.map((field) => field.field);
 
-		const payload: Partial<AnyItem> = cloneDeep(data);
+		const { data: dataWithoutMeta, onlyIf } = extractOnlyIf(data);
+		const payload: Partial<AnyItem> = cloneDeep(dataWithoutMeta);
 		const nestedActionEvents: ActionEventParams[] = [];
 
-		const authorizationService = new AuthorizationService({
-			accountability: this.accountability,
-			knex: this.knex,
-			schema: this.schema,
-		});
+		const conflicts = opts.conflicts ?? [];
+		const nestedOpts: MutationOptions = { ...opts, conflicts };
 
 		// Run all hooks that are attached to this event so the end user has the chance to augment the
 		// item that is about to be saved
@@ -595,36 +657,71 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		// Sort keys to ensure that the order is maintained
 		keys.sort();
 
-		if (this.accountability) {
+		const authorize = async (knex: Knex, keys: PrimaryKey[]) => {
+			if (!this.accountability) return payloadAfterHooks;
+
+			const authorizationService = new AuthorizationService({
+				accountability: this.accountability,
+				knex,
+				schema: this.schema,
+			});
+
 			await authorizationService.checkAccess('update', this.collection, keys);
-		}
+			return await authorizationService.validatePayload('update', this.collection, payloadAfterHooks, keys);
+		};
 
-		const payloadWithPresets = this.accountability
-			? await authorizationService.validatePayload('update', this.collection, payloadAfterHooks, keys)
-			: payloadAfterHooks;
+		// With conditions, access is checked after the conditions: items that were deleted or can't be read are a
+		// conflict, not a permission error
+		let payloadWithPresets = onlyIf ? payloadAfterHooks : await authorize(this.knex, keys);
 
-		if (opts.preMutationException) {
+		// Errors found before the mutation (eg. a unique email) may only be reported to users who are allowed to
+		// make it, otherwise they would tell what exists
+		if (opts.preMutationException && !onlyIf) {
 			throw opts.preMutationException;
 		}
 
-		await this.knex.transaction(async (trx) => {
+		const transaction = this.knex.transaction(async (trx) => {
 			const payloadService = new PayloadService(this.collection, {
 				accountability: this.accountability,
 				knex: trx,
 				schema: this.schema,
 			});
 
+			if (onlyIf) {
+				const found = await detectConflicts({
+					knex: trx,
+					schema: this.schema,
+					accountability: this.accountability,
+					collection: this.collection,
+					items: keys.map((key) => ({ key, onlyIf })),
+					action: 'update',
+					emitEvents: opts.emitEvents,
+				});
+
+				conflicts.push(...found);
+				keys = withoutUnavailable(keys, found);
+
+				if (keys.length === 0) {
+					if (!opts.conflicts) throw new ConflictException(conflicts);
+					return;
+				}
+
+				payloadWithPresets = await authorize(trx, keys);
+
+				if (opts.preMutationException) throw opts.preMutationException;
+			}
+
 			const {
 				payload: payloadWithM2O,
 				revisions: revisionsM2O,
 				nestedActionEvents: nestedActionEventsM2O,
-			} = await payloadService.processM2O(payloadWithPresets, opts);
+			} = await payloadService.processM2O(payloadWithPresets, nestedOpts);
 
 			const {
 				payload: payloadWithA2O,
 				revisions: revisionsA2O,
 				nestedActionEvents: nestedActionEventsA2O,
-			} = await payloadService.processA2O(payloadWithM2O, opts);
+			} = await payloadService.processA2O(payloadWithM2O, nestedOpts);
 
 			const payloadWithoutAliasAndPK = pick(payloadWithA2O, without(fields, primaryKeyField, ...aliases));
 			const payloadWithTypeCasting = await payloadService.processValues('update', payloadWithoutAliasAndPK);
@@ -646,7 +743,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				const { revisions, nestedActionEvents: nestedActionEventsO2M } = await payloadService.processO2M(
 					payload,
 					key,
-					opts
+					nestedOpts
 				);
 
 				childrenRevisions.push(...revisions);
@@ -721,7 +818,18 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 					}
 				}
 			}
+
+			if (!opts.conflicts && conflicts.length > 0) {
+				throw new ConflictException(conflicts);
+			}
 		});
+
+		await transaction.catch((error) => {
+			throw withConflictsFirst(error, opts.conflicts ? [] : conflicts);
+		});
+
+		// None of the items are available, the conflicts are reported by the mutation that started the tree
+		if (onlyIf && keys.length === 0) return [];
 
 		if (this.cache && env['CACHE_AUTO_PURGE'] && opts.autoPurgeCache !== false) {
 			await this.cache.clear();
@@ -782,7 +890,8 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				.where({ [primaryKeyField]: primaryKey })
 				.first());
 
-		if (exists) {
+		// Conditions only apply to existing items: an item that is gone is reported, not created again
+		if (exists || (primaryKey && META_KEY in payload)) {
 			return await this.updateOne(primaryKey as PrimaryKey, payload, opts);
 		} else {
 			return await this.createOne(payload, opts);
@@ -822,19 +931,20 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 	/**
 	 * Delete multiple items by query
 	 */
-	async deleteByQuery(query: Query, opts?: MutationOptions): Promise<PrimaryKey[]> {
+	async deleteByQuery(query: Query, opts?: DeleteOptions): Promise<PrimaryKey[]> {
 		const keys = await this.getKeysByQuery(query);
 
 		const primaryKeyField = this.schema.collections[this.collection]!.primary;
 		validateKeys(this.schema, this.collection, primaryKeyField, keys);
 
-		return keys.length ? await this.deleteMany(keys, opts) : [];
+		// Items with conditions that the query doesn't find anymore are reported
+		return keys.length || opts?.deleteConditions?.length ? await this.deleteMany(keys, opts) : [];
 	}
 
 	/**
 	 * Delete a single item by primary key
 	 */
-	async deleteOne(key: PrimaryKey, opts?: MutationOptions): Promise<PrimaryKey> {
+	async deleteOne(key: PrimaryKey, opts?: DeleteOptions): Promise<PrimaryKey> {
 		const primaryKeyField = this.schema.collections[this.collection]!.primary;
 		validateKeys(this.schema, this.collection, primaryKeyField, key);
 
@@ -845,7 +955,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 	/**
 	 * Delete multiple items by primary key
 	 */
-	async deleteMany(keys: PrimaryKey[], opts: MutationOptions = {}): Promise<PrimaryKey[]> {
+	async deleteMany(keys: PrimaryKey[], opts: DeleteOptions = {}): Promise<PrimaryKey[]> {
 		if (!opts.mutationTracker) opts.mutationTracker = this.createMutationTracker();
 
 		if (!opts.bypassLimits) {
@@ -857,21 +967,30 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		const primaryKeyField = this.schema.collections[this.collection]!.primary;
 		validateKeys(this.schema, this.collection, primaryKeyField, keys);
 
-		if (this.accountability && this.accountability.admin !== true) {
+		const conditionalItems = opts.deleteConditions ?? [];
+
+		validateKeys(
+			this.schema,
+			this.collection,
+			primaryKeyField,
+			conditionalItems.map((item) => item.key)
+		);
+
+		const authorize = async (knex: Knex, keys: PrimaryKey[]) => {
+			if (!this.accountability || this.accountability.admin === true) return;
+
 			const authorizationService = new AuthorizationService({
 				accountability: this.accountability,
 				schema: this.schema,
-				knex: this.knex,
+				knex,
 			});
 
 			await authorizationService.checkAccess('delete', this.collection, keys);
-		}
+		};
 
-		if (opts.preMutationException) {
-			throw opts.preMutationException;
-		}
+		const emitFilter = async (knex: Knex, keys: PrimaryKey[]) => {
+			if (opts.emitEvents === false) return;
 
-		if (opts.emitEvents !== false) {
 			await emitter.emitFilter(
 				this.eventScope === 'items' ? ['items.delete', `${this.collection}.items.delete`] : `${this.eventScope}.delete`,
 				keys,
@@ -879,14 +998,59 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 					collection: this.collection,
 				},
 				{
-					database: this.knex,
+					database: knex,
 					schema: this.schema,
 					accountability: this.accountability,
 				}
 			);
+		};
+
+		// With conditions, access is checked after the conditions: items that were deleted or can't be read are a
+		// conflict, not a permission error. Errors and filters (eg. flows sending mails) only follow the access check.
+		if (conditionalItems.length === 0) {
+			await authorize(this.knex, keys);
+
+			if (opts.preMutationException) {
+				throw opts.preMutationException;
+			}
+
+			await emitFilter(this.knex, keys);
 		}
 
 		await this.knex.transaction(async (trx) => {
+			if (conditionalItems.length > 0) {
+				const found = await detectConflicts({
+					knex: trx,
+					schema: this.schema,
+					accountability: this.accountability,
+					collection: this.collection,
+					items: conditionalItems,
+					action: 'delete',
+					emitEvents: opts.emitEvents,
+				});
+
+				if (found.length > 0) {
+					// Nested deletions are reported by the mutation that started the tree
+					if (!opts.conflicts) throw new ConflictException(found);
+					opts.conflicts.push(...found);
+				}
+
+				keys = withoutUnavailable(keys, found);
+				if (keys.length === 0) return;
+
+				await authorize(trx, keys);
+
+				if (opts.preMutationException) throw opts.preMutationException;
+
+				// The mutation that started the tree reports the conflicts and rolls back, nothing to delete or notify
+				if (found.length > 0) {
+					keys = [];
+					return;
+				}
+
+				await emitFilter(trx, keys);
+			}
+
 			await trx(this.collection).whereIn(primaryKeyField, keys).delete();
 
 			if (this.accountability && this.schema.collections[this.collection]!.accountability !== null) {
@@ -910,6 +1074,8 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				);
 			}
 		});
+
+		if (conditionalItems.length > 0 && keys.length === 0) return [];
 
 		if (this.cache && env['CACHE_AUTO_PURGE'] && opts?.autoPurgeCache !== false) {
 			await this.cache.clear();
@@ -988,7 +1154,32 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		const record = await this.knex.select(primaryKeyField).from(this.collection).limit(1).first();
 
 		if (record) {
-			return await this.updateOne(record[primaryKeyField], data, opts);
+			try {
+				return await this.updateOne(record[primaryKeyField], data, opts);
+			} catch (error) {
+				if (!(error instanceof ConflictException)) throw error;
+
+				// A singleton the user can't read is reported like one that is gone, without its primary key
+				const conflicts = (error.extensions['conflicts'] as Conflict[]).map((conflict) =>
+					conflict.type === 'unavailable' &&
+					conflict.collection === this.collection &&
+					String(conflict.key) === String(record[primaryKeyField])
+						? { ...conflict, key: null }
+						: conflict
+				);
+
+				throw new ConflictException(conflicts);
+			}
+		}
+
+		const { onlyIf } = extractOnlyIf(data);
+
+		// The item the conditions are based on is gone, a new one would only contain the changes
+		if (onlyIf) {
+			// Same checks as for an existing item, so the response doesn't tell whether the singleton exists
+			validateConditionFields(this.schema, this.accountability, this.collection, Object.keys(onlyIf));
+
+			throw new ConflictException([{ collection: this.collection, key: null, action: 'update', type: 'unavailable' }]);
 		}
 
 		return await this.createOne(data, opts);

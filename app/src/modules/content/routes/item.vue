@@ -176,6 +176,20 @@
 			<live-preview v-if="previewURL" :url="previewURL" @new-window="livePreviewMode = 'popup'" />
 		</template>
 
+		<conflicts-drawer
+			v-if="conflicts"
+			active
+			:collection="collection"
+			:primary-key="internalPrimaryKey"
+			:edits="edits"
+			:conflicts="conflicts"
+			:saving="saving"
+			:can-create="createAllowed"
+			@resolve="resolveConflictsAndContinue"
+			@cancel="conflicts = null"
+			@create-new="createFromEdits"
+		/>
+
 		<v-dialog v-model="confirmLeave" @esc="confirmLeave = false">
 			<v-card>
 				<v-card-title>{{ t('unsaved_changes') }}</v-card-title>
@@ -242,8 +256,10 @@ import { usePermissions } from '@/composables/use-permissions';
 import { useShortcut } from '@/composables/use-shortcut';
 import { useTemplateData } from '@/composables/use-template-data';
 import { useTitle } from '@/composables/use-title';
+import { ConflictChoice } from '@/utils/edit-conflicts';
 import { renderStringTemplate } from '@/utils/render-string-template';
 import CommentsSidebarDetail from '@/views/private/components/comments-sidebar-detail.vue';
+import ConflictsDrawer from '@/views/private/components/conflicts-drawer.vue';
 import FlowSidebarDetail from '@/views/private/components/flow-sidebar-detail.vue';
 import RevisionsDrawerDetail from '@/views/private/components/revisions-drawer-detail.vue';
 import SaveOptions from '@/views/private/components/save-options.vue';
@@ -296,7 +312,10 @@ const {
 	saveAsCopy,
 	refresh,
 	validationErrors,
-} = useItem(collection, primaryKey);
+	conflicts,
+	resolveConflicts,
+	getEditsAsNewItem,
+} = useItem(collection, primaryKey, {}, { detectConflicts: true });
 
 const { templateData, loading: templateDataLoading } = useTemplateData(collectionInfo, primaryKey);
 
@@ -503,8 +522,13 @@ function useBreadcrumb() {
 	return { breadcrumb };
 }
 
+// The kind of save that was started last. When it reports conflicts, resolving them finishes it.
+let lastSave: 'quit' | 'stay' | 'add-new' = 'stay';
+
 async function saveAndQuit() {
 	if (isSavable.value === false) return;
+
+	lastSave = 'quit';
 
 	try {
 		await save();
@@ -516,6 +540,8 @@ async function saveAndQuit() {
 
 async function saveAndStay() {
 	if (isSavable.value === false) return;
+
+	lastSave = 'stay';
 
 	try {
 		const savedItem: Record<string, any> = await save();
@@ -531,8 +557,61 @@ async function saveAndStay() {
 	}
 }
 
+async function resolveConflictsAndContinue(choices: ConflictChoice[]) {
+	try {
+		const savedItem: Record<string, any> | null | undefined = await resolveConflicts(choices);
+
+		// The same as after saving directly. A new item can have conflicts too, in the existing items edited in it.
+		if (lastSave === 'quit') {
+			if (props.singleton === false) router.push(`/content/${props.collection}`);
+		} else if (lastSave === 'add-new') {
+			if (isNew.value === true) refresh();
+			else router.push(`/content/${props.collection}/+`);
+		} else {
+			revisionsDrawerDetailRef.value?.refresh?.();
+
+			const newPrimaryKey = savedItem?.[primaryKeyField.value!.field];
+
+			if (props.primaryKey === '+' && newPrimaryKey !== undefined && newPrimaryKey !== null) {
+				router.replace(`/content/${props.collection}/${encodeURIComponent(newPrimaryKey)}`);
+			}
+		}
+	} catch {
+		// Save shows unexpected error dialog, or the conflicts again when there are new ones
+	}
+}
+
+/**
+ * The item is gone: open the form for a new item with the edits, nothing is saved until the user saves it
+ */
+async function createFromEdits() {
+	// The edits would be lost for a new item that can't be saved
+	if (!createAllowed.value) return;
+
+	const values = getEditsAsNewItem();
+
+	conflicts.value = null;
+
+	// A singleton is created again when it's saved and doesn't exist
+	if (props.singleton) {
+		edits.value = values;
+		refresh();
+		return;
+	}
+
+	// The edits move to the new item, leaving the page doesn't need a confirmation
+	const previousEdits = edits.value;
+	edits.value = {};
+
+	const failure = await router.push(`/content/${props.collection}/+`);
+
+	edits.value = failure ? previousEdits : values;
+}
+
 async function saveAndAddNew() {
 	if (isSavable.value === false) return;
+
+	lastSave = 'add-new';
 
 	try {
 		await save();

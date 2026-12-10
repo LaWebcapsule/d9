@@ -3,9 +3,12 @@ import type { Knex } from 'knex';
 import { cloneDeep, mergeWith } from 'lodash-es';
 import type {
 	OpenAPIObject,
+	OperationObject,
 	ParameterObject,
 	PathItemObject,
 	ReferenceObject,
+	RequestBodyObject,
+	ResponseObject,
 	SchemaObject,
 	TagObject,
 } from 'openapi3-ts';
@@ -204,6 +207,8 @@ class OASSpecsService implements SpecificationSubService {
 				const listBase = cloneDeep(spec.paths['/items/{collection}']);
 				const detailBase = cloneDeep(spec.paths['/items/{collection}/{id}']);
 				const collection = tag['x-collection'];
+				// Singletons are read and updated as a single item on the list path
+				const isSingleton = !!this.schema.collections[collection]?.singleton;
 
 				for (const method of ['post', 'get', 'patch', 'delete']) {
 					const hasPermission =
@@ -218,105 +223,23 @@ class OASSpecsService implements SpecificationSubService {
 						if (!paths[`/items/${collection}/{id}`]) paths[`/items/${collection}/{id}`] = {};
 
 						if (listBase[method]) {
-							paths[`/items/${collection}`][method] = mergeWith(
-								cloneDeep(listBase[method]),
-								{
-									description: listBase[method].description.replace('item', collection + ' item'),
-									tags: [tag.name],
-									parameters: 'parameters' in listBase ? this.filterCollectionFromParams(listBase.parameters) : [],
-									operationId: `${this.getActionForMethod(method)}${tag.name}`,
-									requestBody: ['get', 'delete'].includes(method)
-										? undefined
-										: {
-												content: {
-													'application/json': {
-														schema: {
-															oneOf: [
-																{
-																	type: 'array',
-																	items: {
-																		$ref: `#/components/schemas/${tag.name}`,
-																	},
-																},
-																{
-																	$ref: `#/components/schemas/${tag.name}`,
-																},
-															],
-														},
-													},
-												},
-										  },
-									responses: {
-										'200': {
-											content:
-												method === 'delete'
-													? undefined
-													: {
-															'application/json': {
-																schema: {
-																	properties: {
-																		data: {
-																			items: {
-																				$ref: `#/components/schemas/${tag.name}`,
-																			},
-																		},
-																	},
-																},
-															},
-													  },
-										},
-									},
-								},
-								(obj, src) => {
-									if (Array.isArray(obj)) return obj.concat(src);
-									return undefined;
-								}
-							);
+							paths[`/items/${collection}`][method] = this.generateItemsOperation(listBase, method, {
+								description: listBase[method].description.replace('item', collection + ' item'),
+								tags: [tag.name],
+								operationId: `${this.getActionForMethod(method)}${tag.name}`,
+								requestBody: this.getItemsRequestBody(method, tag.name, 'list', isSingleton),
+								data: this.getItemsResponseData(method, tag.name, isSingleton),
+							});
 						}
 
 						if (detailBase[method]) {
-							paths[`/items/${collection}/{id}`][method] = mergeWith(
-								cloneDeep(detailBase[method]),
-								{
-									description: detailBase[method].description.replace('item', collection + ' item'),
-									tags: [tag.name],
-									operationId: `${this.getActionForMethod(method)}Single${tag.name}`,
-									parameters: 'parameters' in detailBase ? this.filterCollectionFromParams(detailBase.parameters) : [],
-									requestBody: ['get', 'delete'].includes(method)
-										? undefined
-										: {
-												content: {
-													'application/json': {
-														schema: {
-															$ref: `#/components/schemas/${tag.name}`,
-														},
-													},
-												},
-										  },
-									responses: {
-										'200': {
-											content:
-												method === 'delete'
-													? undefined
-													: {
-															'application/json': {
-																schema: {
-																	properties: {
-																		data: {
-																			$ref: `#/components/schemas/${tag.name}`,
-																		},
-																	},
-																},
-															},
-													  },
-										},
-									},
-								},
-								(obj, src) => {
-									if (Array.isArray(obj)) return obj.concat(src);
-									return undefined;
-								}
-							);
+							paths[`/items/${collection}/{id}`][method] = this.generateItemsOperation(detailBase, method, {
+								description: detailBase[method].description.replace('item', collection + ' item'),
+								tags: [tag.name],
+								operationId: `${this.getActionForMethod(method)}Single${tag.name}`,
+								requestBody: this.getItemsRequestBody(method, tag.name, 'detail'),
+								data: { $ref: `#/components/schemas/${tag.name}` },
+							});
 						}
 					}
 				}
@@ -324,6 +247,118 @@ class OASSpecsService implements SpecificationSubService {
 		}
 
 		return paths;
+	}
+
+	private generateItemsOperation(
+		base: PathItemObject,
+		method: string,
+		options: {
+			description: string;
+			tags: string[];
+			operationId: string;
+			requestBody: RequestBodyObject | undefined;
+			data: SchemaObject | ReferenceObject;
+		}
+	): OperationObject {
+		const operation: OperationObject = mergeWith(
+			cloneDeep(base[method as keyof PathItemObject]),
+			{
+				description: options.description,
+				tags: options.tags,
+				operationId: options.operationId,
+				parameters: 'parameters' in base ? this.filterCollectionFromParams(base.parameters) : [],
+				// Deletes don't respond with data
+				responses:
+					method === 'delete'
+						? {}
+						: {
+								'200': {
+									content: {
+										'application/json': {
+											schema: {
+												properties: {
+													data: options.data,
+												},
+											},
+										},
+									},
+								},
+						  },
+			},
+			(obj, src) => {
+				if (Array.isArray(obj)) return obj.concat(src);
+				return undefined;
+			}
+		);
+
+		// Replaced instead of merged, as merging would combine the generic and the collection schemas
+		if (options.requestBody) operation.requestBody = options.requestBody;
+
+		const responseSchema = (operation.responses?.['200'] as ResponseObject | undefined)?.content?.['application/json']
+			?.schema as SchemaObject | undefined;
+
+		if (method !== 'delete' && responseSchema?.properties) responseSchema.properties['data'] = options.data;
+
+		return operation;
+	}
+
+	private getItemsResponseData(method: string, tagName: string, isSingleton: boolean): SchemaObject | ReferenceObject {
+		const item: ReferenceObject = { $ref: `#/components/schemas/${tagName}` };
+		const items: SchemaObject = { type: 'array', items: item };
+
+		if (isSingleton) return item;
+
+		// Creating a single item responds with that item
+		return method === 'post' ? { oneOf: [items, item] } : items;
+	}
+
+	private getItemsRequestBody(
+		method: string,
+		tagName: string,
+		path: 'list' | 'detail',
+		isSingleton = false
+	): RequestBodyObject | undefined {
+		const item: ReferenceObject = { $ref: `#/components/schemas/${tagName}` };
+
+		// Updates can contain conditions next to the changes
+		const changes: SchemaObject = {
+			allOf: [item, { type: 'object', properties: { $__meta: { $ref: '#/components/schemas/UpdateMeta' } } }],
+		};
+
+		let schema: SchemaObject | ReferenceObject | undefined;
+
+		if (method === 'post' && path === 'list') {
+			schema = { oneOf: [{ type: 'array', items: item }, item] };
+		} else if (method === 'patch' && path === 'list' && isSingleton) {
+			schema = changes;
+		} else if (method === 'patch' && path === 'list') {
+			schema = {
+				oneOf: [
+					{ type: 'array', items: changes },
+					{
+						type: 'object',
+						additionalProperties: false,
+						required: ['keys', 'data'],
+						properties: {
+							keys: { type: 'array', items: { oneOf: [{ type: 'integer' }, { type: 'string' }] } },
+							data: changes,
+						},
+					},
+					{
+						type: 'object',
+						additionalProperties: false,
+						required: ['query', 'data'],
+						properties: { query: { $ref: '#/components/schemas/Query' }, data: changes },
+					},
+				],
+			};
+		} else if (method === 'patch' && path === 'detail') {
+			schema = changes;
+		}
+
+		if (!schema) return undefined;
+
+		return { content: { 'application/json': { schema } } };
 	}
 
 	private async generateComponents(

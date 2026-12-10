@@ -336,6 +336,7 @@ SendGrid
 SEO
 SES
 SFC
+SHA-256
 siloed
 slugification
 slugify
@@ -375,6 +376,7 @@ unpaused
 unselectable
 upscaled
 userbase
+UTF-16
 uuid
 UUID
 UUIDs

@@ -80,7 +80,7 @@
 <script setup lang="ts">
 import api from '@/api';
 import FilePreview from '@/views/private/components/file-preview.vue';
-import { isEmpty, merge, set } from 'lodash';
+import { isEmpty, isPlainObject, merge, set } from 'lodash';
 import { computed, ref, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -88,6 +88,7 @@ import { usePermissions } from '@/composables/use-permissions';
 import { useTemplateData } from '@/composables/use-template-data';
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
+import { useDetectConflicts, withOnlyIf } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { validateItemConditions } from '@/utils/validate-item-conditions';
 import { useCollection } from '@wbce-d9/composables';
@@ -126,6 +127,10 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const emit = defineEmits(['update:active', 'input']);
+
+// Add the conditions for detecting conflicting changes to the edits, based on the values loaded here. Only when
+// the edits end up in the save of a page that shows the reported conflicts.
+const detectConflicts = useDetectConflicts();
 
 const { t, te } = useI18n();
 
@@ -421,10 +426,45 @@ function useActions() {
 			internalEdits.value[primaryKeyField.value.field] = props.primaryKey;
 		}
 
-		emit('input', internalEdits.value);
+		emit('input', detectConflicts ? withConditions(internalEdits.value) : internalEdits.value);
 
 		internalActive.value = false;
 		internalEdits.value = {};
+	}
+
+	/**
+	 * The drawer loads all fields of the item, the list it was opened from usually only the displayed ones
+	 */
+	function withConditions(edits: Record<string, any>) {
+		if (!initialValues.value) return edits;
+
+		let result = edits;
+
+		if (props.primaryKey !== '+') {
+			result = withOnlyIf(props.collection, initialValues.value, result);
+		}
+
+		const junctionField = props.junctionField;
+		const originalRelated = junctionField ? initialValues.value[junctionField] : null;
+		const relatedKeyField = relatedPrimaryKeyField.value?.field;
+
+		if (
+			junctionField &&
+			relatedCollection.value &&
+			relatedKeyField &&
+			props.relatedPrimaryKey !== '+' &&
+			isPlainObject(result[junctionField]) &&
+			isPlainObject(originalRelated) &&
+			// The loaded junction item can point to another related item than the one that was edited
+			String(originalRelated[relatedKeyField]) === String(props.relatedPrimaryKey)
+		) {
+			result = {
+				...result,
+				[junctionField]: withOnlyIf(relatedCollection.value, originalRelated, result[junctionField]),
+			};
+		}
+
+		return result;
 	}
 
 	function cancel() {

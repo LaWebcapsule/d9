@@ -10,7 +10,7 @@ import { parse as wktToGeoJSON } from 'wellknown';
 import type { Helpers } from '../database/helpers/index.js';
 import { getHelpers } from '../database/helpers/index.js';
 import getDatabase from '../database/index.js';
-import { ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
+import { ConflictException, ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
 import type {
 	AbstractServiceOptions,
 	ActionEventParams,
@@ -19,6 +19,7 @@ import type {
 	MutationOptions,
 	PrimaryKey,
 } from '../types/index.js';
+import { META_KEY, detectConflicts, extractDeleteConditions, isUnavailable } from '../utils/conflicts.js';
 import { generateHash } from '../utils/generate-hash.js';
 import { ItemsService } from './items.js';
 
@@ -470,7 +471,8 @@ export class PayloadService {
 					.where({ [relatedPrimary]: relatedPrimaryKey })
 					.first());
 
-			if (exists) {
+			// Conditions only apply to existing items: an item that is gone is reported, not created again
+			if (exists || (hasPrimaryKey && META_KEY in relatedRecord)) {
 				const fieldsToUpdate = omit(relatedRecord, relatedPrimary);
 
 				if (Object.keys(fieldsToUpdate).length > 0) {
@@ -480,6 +482,7 @@ export class PayloadService {
 							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 						emitEvents: opts?.emitEvents,
 						mutationTracker: opts?.mutationTracker,
+						conflicts: opts?.conflicts,
 					});
 				}
 			} else {
@@ -489,7 +492,14 @@ export class PayloadService {
 						opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 					emitEvents: opts?.emitEvents,
 					mutationTracker: opts?.mutationTracker,
+					conflicts: opts?.conflicts,
 				});
+			}
+
+			// An item that is gone is reported, the parent can't point to it
+			if (isUnavailable(opts?.conflicts, relatedCollection, relatedPrimaryKey)) {
+				delete payload[relation.field];
+				continue;
 			}
 
 			// Overwrite the nested object with just the primary key, so the parent level can be saved correctly
@@ -551,7 +561,8 @@ export class PayloadService {
 					.where({ [relatedPrimaryKeyField]: relatedPrimaryKey })
 					.first());
 
-			if (exists) {
+			// Conditions only apply to existing items: an item that is gone is reported, not created again
+			if (exists || (hasPrimaryKey && META_KEY in relatedRecord)) {
 				const fieldsToUpdate = omit(relatedRecord, relatedPrimaryKeyField);
 
 				if (Object.keys(fieldsToUpdate).length > 0) {
@@ -561,6 +572,7 @@ export class PayloadService {
 							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 						emitEvents: opts?.emitEvents,
 						mutationTracker: opts?.mutationTracker,
+						conflicts: opts?.conflicts,
 					});
 				}
 			} else {
@@ -570,7 +582,14 @@ export class PayloadService {
 						opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 					emitEvents: opts?.emitEvents,
 					mutationTracker: opts?.mutationTracker,
+					conflicts: opts?.conflicts,
 				});
+			}
+
+			// An item that is gone is reported, the parent can't point to it
+			if (isUnavailable(opts?.conflicts, relation.related_collection, relatedPrimaryKey)) {
+				delete payload[relation.field];
+				continue;
 			}
 
 			// Overwrite the nested object with just the primary key, so the parent level can be saved correctly
@@ -607,7 +626,8 @@ export class PayloadService {
 		const nestedUpdateSchema = Joi.object({
 			create: Joi.array().items(Joi.object().unknown()),
 			update: Joi.array().items(Joi.object().unknown()),
-			delete: Joi.array().items(Joi.string(), Joi.number()),
+			// Objects are the primary key with conditions for the deletion
+			delete: Joi.array().items(Joi.string(), Joi.number(), Joi.object().unknown()),
 		});
 
 		for (const relation of relationsToProcess) {
@@ -701,6 +721,7 @@ export class PayloadService {
 							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 						emitEvents: opts?.emitEvents,
 						mutationTracker: opts?.mutationTracker,
+						conflicts: opts?.conflicts,
 					}))
 				);
 
@@ -730,6 +751,7 @@ export class PayloadService {
 							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 						emitEvents: opts?.emitEvents,
 						mutationTracker: opts?.mutationTracker,
+						conflicts: opts?.conflicts,
 					});
 				} else {
 					await itemsService.updateByQuery(
@@ -741,6 +763,7 @@ export class PayloadService {
 								opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 							emitEvents: opts?.emitEvents,
 							mutationTracker: opts?.mutationTracker,
+							conflicts: opts?.conflicts,
 						}
 					);
 				}
@@ -790,6 +813,7 @@ export class PayloadService {
 							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 						emitEvents: opts?.emitEvents,
 						mutationTracker: opts?.mutationTracker,
+						conflicts: opts?.conflicts,
 					});
 				}
 
@@ -805,11 +829,14 @@ export class PayloadService {
 								opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 							emitEvents: opts?.emitEvents,
 							mutationTracker: opts?.mutationTracker,
+							conflicts: opts?.conflicts,
 						});
 					}
 				}
 
 				if (alterations.delete) {
+					const { keys: deleteKeys, conditions } = extractDeleteConditions(alterations.delete, relatedPrimaryKeyField);
+
 					const query: Query = {
 						filter: {
 							_and: [
@@ -820,7 +847,7 @@ export class PayloadService {
 								},
 								{
 									[relatedPrimaryKeyField]: {
-										_in: alterations.delete,
+										_in: deleteKeys,
 									},
 								},
 							],
@@ -834,19 +861,46 @@ export class PayloadService {
 								opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
 							emitEvents: opts?.emitEvents,
 							mutationTracker: opts?.mutationTracker,
+							conflicts: opts?.conflicts,
+							deleteConditions: conditions,
 						});
 					} else {
-						await itemsService.updateByQuery(
-							query,
-							{ [relation.field]: null },
-							{
-								onRevisionCreate: (pk) => revisions.push(pk),
-								bypassEmitAction: (params) =>
-									opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-								emitEvents: opts?.emitEvents,
-								mutationTracker: opts?.mutationTracker,
-							}
-						);
+						let keys = await itemsService.getKeysByQuery(query);
+
+						// Removing an item from the list is a deletion for the user, even though the item is kept
+						const conflicts = await detectConflicts({
+							knex: this.knex,
+							schema: this.schema,
+							accountability: this.accountability,
+							collection: relation.collection,
+							items: conditions,
+							action: 'delete',
+							emitEvents: opts?.emitEvents,
+						});
+
+						if (conflicts.length > 0) {
+							if (!opts?.conflicts) throw new ConflictException(conflicts);
+							opts.conflicts.push(...conflicts);
+
+							// The mutation that started the tree reports the conflicts and rolls back: nothing to unlink, and
+							// update filters (eg. Flows) shouldn't run for it
+							keys = [];
+						}
+
+						if (keys.length > 0) {
+							await itemsService.updateMany(
+								keys,
+								{ [relation.field]: null },
+								{
+									onRevisionCreate: (pk) => revisions.push(pk),
+									bypassEmitAction: (params) =>
+										opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
+									emitEvents: opts?.emitEvents,
+									mutationTracker: opts?.mutationTracker,
+									conflicts: opts?.conflicts,
+								}
+							);
+						}
 					}
 				}
 			}

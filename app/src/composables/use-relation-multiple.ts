@@ -2,10 +2,19 @@ import api from '@/api';
 import { RelationM2A } from '@/composables/use-relation-m2a';
 import { RelationM2M } from '@/composables/use-relation-m2m';
 import { RelationO2M } from '@/composables/use-relation-o2m';
+import {
+	META_KEY,
+	getDeleteKey,
+	getOnlyIf,
+	registerLoadedList,
+	useDetectConflicts,
+	withDeleteConditions,
+	withOnlyIf,
+} from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { Filter, Item } from '@wbce-d9/types';
 import { getEndpoint, toArray } from '@wbce-d9/utils';
-import { clamp, cloneDeep, get, isEqual, merge } from 'lodash';
+import { clamp, cloneDeep, get, isEqual, isPlainObject, merge } from 'lodash';
 import { Ref, computed, ref, unref, watch } from 'vue';
 
 export type RelationQueryMultiple = {
@@ -27,7 +36,8 @@ export type DisplayItem = {
 export type ChangesItem = {
 	create: Record<string, any>[];
 	update: Record<string, any>[];
-	delete: (string | number)[];
+	/** Primary keys, or objects of the primary key and the conditions for deleting the item */
+	delete: (string | number | Record<string, any>)[];
 };
 
 export function useRelationMultiple(
@@ -36,11 +46,27 @@ export function useRelationMultiple(
 	relation: Ref<RelationM2A | RelationM2M | RelationO2M | undefined>,
 	itemId: Ref<string | number>
 ) {
+	const detectConflicts = useDetectConflicts();
 	const loading = ref(false);
 	const fetchedItems = ref<Record<string, any>[]>([]);
+	// The links of the loaded items to this item, by their primary key, for the conditions of their changes
+	let loadedParentKeys = new Map<string, unknown>();
+	let fetchedForItemId: string | number | undefined;
 	const existingItemCount = ref(0);
 
 	const { cleanItem, getPage, isLocalItem, getItemEdits, isEmpty } = useUtil();
+
+	// When the item is gone, a new item can be created from what the list showed
+	registerLoadedList(() => {
+		const info = relation.value;
+		const parentRelation = info?.type === 'o2m' ? info.relation : info?.junction;
+		const parentCollection = parentRelation?.related_collection;
+		const field = parentRelation?.meta?.one_field;
+
+		if (!parentCollection || !field) return null;
+
+		return { collection: parentCollection, key: itemId.value, field, items: fetchedItems.value };
+	});
 
 	const _value = computed<ChangesItem>({
 		get() {
@@ -117,7 +143,9 @@ export function useRelationMultiple(
 				(edit) => typeof edit === 'object' && edit[targetPKField] === item[targetPKField]
 			);
 
-			const deleteIndex = _value.value.delete.findIndex((id) => id === item[targetPKField]);
+			const deleteIndex = _value.value.delete.findIndex(
+				(entry) => getDeleteKey(entry, targetPKField) === item[targetPKField]
+			);
 
 			let updatedItem: Record<string, any> = cloneDeep(item);
 
@@ -214,18 +242,18 @@ export function useRelationMultiple(
 
 			for (const item of items) {
 				if (item.$type === undefined || item.$index === undefined) {
-					target.value.update.push(cleanItem(item));
+					target.value.update.push(withConditions(item));
 				} else if (item.$type === 'created') {
 					target.value.create[item.$index] = cleanItem(item);
 				} else if (item.$type === 'updated') {
 					if (isEmpty(item)) target.value.update.splice(item.$index, 1);
-					else target.value.update[item.$index] = cleanItem(item);
+					else target.value.update[item.$index] = withConditions(item);
 				} else if (item.$type === 'deleted') {
 					if (item.$edits !== undefined) {
 						if (isEmpty(item)) target.value.update.splice(item.$index, 1);
-						else target.value.update[item.$edits] = cleanItem(item);
+						else target.value.update[item.$edits] = withConditions(item);
 					} else {
-						target.value.update.push(cleanItem(item));
+						target.value.update.push(withConditions(item));
 					}
 				}
 			}
@@ -243,14 +271,14 @@ export function useRelationMultiple(
 
 			for (const item of items) {
 				if (item.$type === undefined || item.$index === undefined) {
-					target.value.delete.push(item[pkField]);
+					target.value.delete.push(withDeleteConditionsOf(item[pkField]));
 				} else if (item.$type === 'created') {
 					target.value.create.splice(item.$index, 1);
 				} else if (item.$type === 'updated') {
 					if (isItemSelected(item)) {
 						target.value.update.splice(item.$index, 1);
 					} else {
-						target.value.delete.push(item[pkField]);
+						target.value.delete.push(withDeleteConditionsOf(item[pkField]));
 					}
 				} else if (item.$type === 'deleted') {
 					target.value.delete.splice(item.$index, 1);
@@ -300,10 +328,112 @@ export function useRelationMultiple(
 		function updateValue() {
 			target.value = cloneDeep(target.value);
 		}
+
+		/**
+		 * The item to delete with the digests of its loaded values, see `withConditions`
+		 */
+		function withDeleteConditionsOf(key: string | number) {
+			const info = relation.value;
+			if (!detectConflicts || !info) return key;
+
+			const fetchedItem = getFetchedItem(key);
+			const parentField = info.reverseJunctionField.field;
+
+			// With the link to this item, removing an item someone else linked to another item is a conflict too
+			const original =
+				fetchedItem && loadedParentKeys.has(String(key))
+					? { ...fetchedItem, [parentField]: loadedParentKeys.get(String(key)) }
+					: fetchedItem;
+
+			return withDeleteConditions(getTargetCollection(info), getTargetPKField(info), original, key);
+		}
+
+		/**
+		 * Add the digests of the loaded values of the changed fields, so the API can detect if someone else
+		 * changed them in the meantime. Conditions that already exist are kept, like the ones the item drawer
+		 * adds with the values it loaded: the list only loads the fields it displays.
+		 */
+		function withConditions(item: DisplayItem) {
+			const entry = cleanItem(item);
+			const info = relation.value;
+			if (!detectConflicts || !info) return entry;
+
+			const original = getFetchedItem(entry[getTargetPKField(info)]) ?? {};
+			const result = withOnlyIf(getTargetCollection(info), original, { ...entry, [META_KEY]: item[META_KEY] });
+
+			// The changes belong to the item as part of this list: if someone else linked it to another item in the
+			// meantime, saving them would link it back. Also checks that the item still exists when only its own
+			// nested items were changed.
+			const parentField = info.reverseJunctionField.field;
+
+			if (!(parentField in entry)) {
+				const key = String(entry[getTargetPKField(info)]);
+
+				const parentCondition = loadedParentKeys.has(key)
+					? getOnlyIf(getTargetCollection(info), { [parentField]: loadedParentKeys.get(key) }, [parentField])
+					: {};
+
+				if (Object.keys(parentCondition).length > 0) {
+					result[META_KEY] = { onlyIf: { ...result[META_KEY]?.onlyIf, ...parentCondition } };
+				}
+			}
+
+			if (info.type === 'm2m' || info.type === 'm2a') {
+				const junctionField = info.junctionField.field;
+				const related = result[junctionField];
+
+				const relatedCollection =
+					info.type === 'm2m'
+						? info.relatedCollection.collection
+						: result[info.collectionField.field] ?? original[info.collectionField.field];
+
+				const relatedPKField =
+					info.type === 'm2m'
+						? info.relatedPrimaryKeyField.field
+						: relatedCollection && info.relationPrimaryKeyFields[relatedCollection]?.field;
+
+				if (isPlainObject(related) && relatedCollection && relatedPKField) {
+					// Only the values of the same related item are the base of the edits
+					const originalRelated = original[junctionField];
+
+					const isSameItem =
+						isPlainObject(originalRelated) &&
+						related[relatedPKField] !== undefined &&
+						related[relatedPKField] === originalRelated[relatedPKField];
+
+					result[junctionField] = withOnlyIf(relatedCollection, isSameItem ? originalRelated : {}, related);
+				}
+			}
+
+			return result;
+		}
+	}
+
+	function getTargetCollection(info: RelationM2A | RelationM2M | RelationO2M) {
+		return info.type === 'o2m' ? info.relatedCollection.collection : info.junctionCollection.collection;
+	}
+
+	function getTargetPKField(info: RelationM2A | RelationM2M | RelationO2M) {
+		return info.type === 'o2m' ? info.relatedPrimaryKeyField.field : info.junctionPrimaryKeyField.field;
+	}
+
+	function getFetchedItem(key: string | number | undefined) {
+		if (key === undefined || !relation.value) return undefined;
+		const pkField = getTargetPKField(relation.value);
+		return fetchedItems.value.find((item) => item[pkField] === key);
 	}
 
 	async function updateFetchedItems() {
 		if (!relation.value) return;
+
+		const requestedItemId = itemId.value;
+
+		// The items of the item shown before don't belong to this one, eg. when creating a new item from the list
+		if (requestedItemId !== fetchedForItemId) {
+			fetchedItems.value = [];
+			loadedParentKeys = new Map();
+			fetchedForItemId = requestedItemId;
+		}
 
 		if (!itemId.value || itemId.value === '+') {
 			fetchedItems.value = [];
@@ -339,6 +469,16 @@ export function useRelationMultiple(
 
 		if (relation.value.sortField) fields.add(relation.value.sortField);
 
+		// The base of the condition on the link to this item, see `withConditions`. Kept out of the displayed items
+		// if the list doesn't show it or fields of the linked item: a link in an item tells that it was newly added
+		// to the list.
+		const isDisplayed = [...fields].some(
+			(field) => field === reverseJunctionField || field.startsWith(`${reverseJunctionField}.`)
+		);
+
+		const loadParentKeys = detectConflicts && !isDisplayed;
+		if (loadParentKeys) fields.add(reverseJunctionField);
+
 		try {
 			loading.value = true;
 
@@ -361,7 +501,17 @@ export function useRelationMultiple(
 					},
 				});
 
-				fetchedItems.value = response.data.data;
+				// A late response for the item shown before
+				if (itemId.value !== requestedItemId || !relation.value) return;
+
+				const items: Record<string, any>[] = response.data.data;
+				const targetPKField = getTargetPKField(relation.value);
+
+				loadedParentKeys = new Map(
+					items.map((item) => [String(item[targetPKField]), item[reverseJunctionField]] as const)
+				);
+
+				fetchedItems.value = loadParentKeys ? items.map(({ [reverseJunctionField]: _link, ...item }) => item) : items;
 			}
 		} catch (err: any) {
 			unexpectedError(err);
@@ -639,7 +789,9 @@ export function useRelationMultiple(
 			} else if (relation.value?.type === 'm2m') {
 				if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
 
-				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]);
+				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter(
+					(key) => !key.startsWith('$')
+				);
 
 				return (
 					topLevelKeys.length === 2 &&
@@ -651,7 +803,9 @@ export function useRelationMultiple(
 			} else if (relation.value?.type === 'm2a') {
 				if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
 
-				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]);
+				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter(
+					(key) => !key.startsWith('$')
+				);
 
 				if (
 					topLevelKeys.length === 2 &&

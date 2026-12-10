@@ -14,8 +14,8 @@ pageClass: page-reference
 ## The Item Object
 
 Items don't have a predefined schema. The format depends completely on how you configured your collections and fields in
-d9. For the sake of documentation, we'll use a fictional articles collection with the following fields: `id`,
-`status`, `title`, `body`, `featured_image`, and `author`.
+d9. For the sake of documentation, we'll use a fictional articles collection with the following fields: `id`, `status`,
+`title`, `body`, `featured_image`, and `author`.
 
 ::: tip Relational Data
 
@@ -347,6 +347,120 @@ mutation {
 	}
 }
 ```
+
+### Detecting Conflicting Changes
+
+To make sure an update doesn't overwrite changes someone else saved in the meantime, add `onlyIf` to the reserved
+`$__meta` key of the request body: the conditions the current values have to meet for the update to be saved, by field.
+Each condition has one of these operators:
+
+- `_eq`: the value the changes are based on, as the API returns it. Values are compared exactly, including their type
+  (`5` is not `"5"`). Many-to-one fields are compared as the foreign key.
+- `_sha256`: the SHA-256 hex digest of the value the changes are based on, to keep the request small for large values.
+  The digest is taken of the JSON of the value without whitespace, with the object keys sorted by their UTF-16 code
+  units at every level, also integer-like keys (`{"10":"a","2":"b"}`). `undefined` is `null`, dates are ISO strings. See
+  `sha256Digest()` in `@wbce-d9/utils`.
+
+```json
+{
+	"title": "An updated title",
+	"$__meta": {
+		"onlyIf": {
+			"title": { "_sha256": "<digest of the title as it was loaded>" },
+			"date_updated": { "_eq": "2026-11-23T10:00:00.000Z" }
+		}
+	}
+}
+```
+
+System fields like `date_updated` can be checked too, for example to make sure none of the item's own fields changed
+since it was loaded. It doesn't change when only nested items, like translations, are changed, so add conditions to the
+nested items you need to protect. An empty `onlyIf: {}` only checks that the item still exists, for example when only
+nested items are changed. Conditions on fields you're not allowed to read, or that don't exist, are rejected with `403`.
+Conditions on alias fields, and concealed or hashed fields are rejected with `400`, as these fields can't be compared.
+Admins get a `400` for fields that don't exist too.
+
+`$__meta.onlyIf` also works in nested items, for example in the `update` items of a translations field or a nested
+many-to-one item. To check items before deleting them, pass an object of the primary key and `$__meta` instead of the
+primary key in the nested `delete` list. Plain primary keys are deleted without a check:
+
+```json
+{
+	"translations": {
+		"create": [],
+		"update": [{ "id": 7, "body": "Updated text", "$__meta": { "onlyIf": { "body": { "_sha256": "<digest>" } } } }],
+		"delete": [8, { "id": 9, "$__meta": { "onlyIf": { "body": { "_sha256": "<digest>" } } } }]
+	}
+}
+```
+
+If any of the conditions isn't met, or an item with conditions can't be found, nothing is saved and the API responds
+with `409` and the error code `CONFLICT`. `extensions.conflicts` lists every conflict: `changed` with the field and its
+current value, or `unavailable` when the item doesn't exist anymore or you're not allowed to read it. Fields without a
+condition are not checked. Without conditions, the last update wins.
+
+```json
+{
+	"errors": [
+		{
+			"message": "The item has been changed by someone else in the meantime. Review the changes and try again.",
+			"extensions": {
+				"code": "CONFLICT",
+				"conflicts": [
+					{
+						"collection": "articles",
+						"key": 15,
+						"action": "update",
+						"type": "changed",
+						"field": "title",
+						"current": "A title someone else saved"
+					},
+					{
+						"collection": "articles_translations",
+						"key": 9,
+						"action": "delete",
+						"type": "unavailable"
+					}
+				]
+			}
+		}
+	]
+}
+```
+
+::: tip Permissions
+
+- The current values are read with your permissions and read hooks. A condition on a field you're not allowed to read is
+  rejected with `403`, it can't be used to guess the value.
+- Items that were deleted and items you're not allowed to read are both reported as `unavailable`, the API doesn't tell
+  them apart. To find out whether an item was deleted, read the `delete` activity of the item, if you're allowed to.
+
+:::
+
+::: tip Limitations
+
+- Conditions are only supported by the REST API. GraphQL can't send `$__meta`.
+- Creating items ignores the conditions. Deleting items through `DELETE /items/:collection` doesn't support them yet,
+  only the nested `delete` list does.
+- The Data Studio sends conditions on the item page of the Content module, including the items edited in its relational
+  interfaces. Other pages, like users, files, roles, settings and batch editing, save without conditions, so the last
+  save wins there.
+- On Oracle, changes to nested items can already be saved when the API responds with `409`, as nested transactions
+  aren't rolled back there. Check the current item before saving again.
+
+:::
+
+::: tip Hooks and Flows
+
+`$__meta` of the item itself is removed before filter hooks run. The `$__meta` of nested items and nested changes is
+still part of the payload that hooks and Flows receive.
+
+- The conditions are compared with the values as read hooks return them. Changes a read hook hides, for example by
+  returning the same value for different stored values, can't be detected.
+- Filter hooks run before the conditions are checked. What they do outside of the update itself, like writing to other
+  tables or calling other services, isn't undone when the API responds with `409`.
+
+:::
 
 ---
 
