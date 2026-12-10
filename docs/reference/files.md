@@ -74,9 +74,9 @@ doesn't send the file again.
 A few limitations apply:
 
 - A revalidation still checks that the file exists in the storage, and generates a missing transformation.
-- The `ETag` is derived from the file's modification date, size and type. On a database that stores dates to the second,
-  such as MySQL or MariaDB, a file replaced by another file of the same size and type within the same second keeps its
-  `ETag`.
+- The `ETag` is derived from the file's modification date, size and type, and from the date of the stored file. A file
+  replaced by another file of the same size and type within the same second keeps its `ETag` when both the database and
+  the storage keep dates to the second, such as MySQL or MariaDB with an S3 storage.
 - `If-Modified-Since` is ignored, and alone it always returns the file: `Last-Modified` only has a one-second
   resolution, so it can't tell apart a file replaced within the same second.
 - `If-Range` isn't supported: a `Range` request always returns the requested part of the current file.

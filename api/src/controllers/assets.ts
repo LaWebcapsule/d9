@@ -194,9 +194,18 @@ router.get(
 			asset = await service.getAsset(id, transformation, range);
 		}
 
-		const setValidators = (modifiedOn: Date | string | number, filesize: number, type: string | null) => {
-			// The type selects the policy a 304 sends, so it must not be applied to a body of another type
-			res.setHeader('ETag', `W/"${hash({ id, modified_on: modifiedOn, filesize, type, transformationKey })}"`);
+		const setValidators = (
+			modifiedOn: Date | string | number,
+			filesize: number,
+			type: string | null,
+			storedOn: Date
+		) => {
+			// The type selects the policy a 304 sends, so it must not be applied to a body of another type.
+			// The row is updated before a replacement is written, so it doesn't identify the stored object on its own.
+			res.setHeader(
+				'ETag',
+				`W/"${hash({ id, modified_on: modifiedOn, filesize, type, stored_on: storedOn, transformationKey })}"`
+			);
 
 			// A preset can be edited under the same key, which only the ETag accounts for
 			if (res.locals['transformation'].key) return;
@@ -229,7 +238,7 @@ router.get(
 			});
 		};
 
-		setValidators(asset.file.modified_on, asset.file.filesize, asset.file.type);
+		setValidators(asset.file.modified_on, asset.file.filesize, asset.file.type, asset.stat.modified);
 
 		const cacheControl = getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true);
 
@@ -253,7 +262,7 @@ router.get(
 			res.removeHeader('ETag');
 			res.removeHeader('Last-Modified');
 			asset = await service.getAsset(id, transformation, range);
-			setValidators(asset.file.modified_on, asset.file.filesize, asset.file.type);
+			setValidators(asset.file.modified_on, asset.file.filesize, asset.file.type, asset.stat.modified);
 		}
 
 		const { stream, file, stat } = asset;

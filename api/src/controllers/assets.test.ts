@@ -55,6 +55,8 @@ const file = {
 	metadata: null,
 };
 
+const storedOn = new Date('2026-01-01T00:00:00.000Z');
+
 const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
 	res.status(error.status ?? 500).end();
 };
@@ -70,8 +72,14 @@ const app = express()
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	getAsset.mockImplementation(async () => ({ stream: Readable.from(['content']), file, stat: { size: 7 } }));
-	getAssetInfo.mockResolvedValue({ file, stat: { size: 7 } });
+
+	getAsset.mockImplementation(async () => ({
+		stream: Readable.from(['content']),
+		file,
+		stat: { size: 7, modified: storedOn },
+	}));
+
+	getAssetInfo.mockResolvedValue({ file, stat: { size: 7, modified: storedOn } });
 });
 
 async function getValidators(path = `/assets/${FILE_ID}`) {
@@ -114,7 +122,7 @@ describe('GET /assets/:id', () => {
 		getAsset.mockImplementation(async () => ({
 			stream: Readable.from(['replaced']),
 			file: replaced,
-			stat: { size: 8 },
+			stat: { size: 8, modified: storedOn },
 		}));
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-Modified-Since', lastModified);
@@ -170,12 +178,12 @@ describe('GET /assets/:id', () => {
 	it('sends the content with a new ETag when the file is replaced', async () => {
 		const { etag } = await getValidators();
 		const replaced = { ...file, modified_on: '2026-02-01T00:00:00.000Z', filesize: 8 };
-		getAssetInfo.mockResolvedValue({ file: replaced, stat: { size: 8 } });
+		getAssetInfo.mockResolvedValue({ file: replaced, stat: { size: 8, modified: storedOn } });
 
 		getAsset.mockImplementation(async () => ({
 			stream: Readable.from(['replaced']),
 			file: replaced,
-			stat: { size: 8 },
+			stat: { size: 8, modified: storedOn },
 		}));
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag);
@@ -188,12 +196,12 @@ describe('GET /assets/:id', () => {
 	it('sends the content when a replacement only changes the type, which selects the asset policy', async () => {
 		const { etag } = await getValidators();
 		const replaced = { ...file, type: 'application/pdf' };
-		getAssetInfo.mockResolvedValue({ file: replaced, stat: { size: 7 } });
+		getAssetInfo.mockResolvedValue({ file: replaced, stat: { size: 7, modified: storedOn } });
 
 		getAsset.mockImplementation(async () => ({
 			stream: Readable.from(['content']),
 			file: replaced,
-			stat: { size: 7 },
+			stat: { size: 7, modified: storedOn },
 		}));
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag);
@@ -201,6 +209,24 @@ describe('GET /assets/:id', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.headers['etag']).not.toBe(etag);
 		expect(response.headers['content-security-policy']).not.toContain('sandbox');
+	});
+
+	it('sends the content when the stored file changed without the row, as while a replacement is written', async () => {
+		const { etag } = await getValidators();
+		const replacedOn = new Date('2026-01-01T00:00:00.500Z');
+		getAssetInfo.mockResolvedValue({ file, stat: { size: 7, modified: replacedOn } });
+
+		getAsset.mockImplementation(async () => ({
+			stream: Readable.from(['written']),
+			file,
+			stat: { size: 7, modified: replacedOn },
+		}));
+
+		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.headers['etag']).not.toBe(etag);
+		expect(response.body.toString()).toBe('written');
 	});
 
 	it('answers a 304 with the asset policy rather than the application one', async () => {
@@ -219,7 +245,7 @@ describe('GET /assets/:id', () => {
 		getAsset.mockImplementation(async () => ({
 			stream: Readable.from(['replaced']),
 			file: replaced,
-			stat: { size: 8 },
+			stat: { size: 8, modified: storedOn },
 		}));
 
 		const { etag: replacedEtag } = await getValidators();
@@ -237,7 +263,7 @@ describe('GET /assets/:id', () => {
 		// Like resolvePreset, which appends to the transforms of the preset it resolves
 		getAsset.mockImplementation(async (_id, transformation) => {
 			transformation.transforms.push(['toFormat', transformation.format, {}]);
-			return { stream: Readable.from(['content']), file, stat: { size: 7 } };
+			return { stream: Readable.from(['content']), file, stat: { size: 7, modified: storedOn } };
 		});
 
 		const first = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('Accept', 'image/webp');
@@ -282,7 +308,7 @@ describe('GET /assets/:id', () => {
 		// Like resolvePreset, which appends to the transforms of the preset it resolves
 		getAssetInfo.mockImplementation(async (_id, transformation) => {
 			transformation.transforms.push(['toFormat', transformation.format, {}]);
-			return { file, stat: { size: 7 } };
+			return { file, stat: { size: 7, modified: storedOn } };
 		});
 
 		const response = await request(app)
@@ -301,7 +327,7 @@ describe('GET /assets/:id', () => {
 	it('keeps the same ETag whether the request is conditional or not', async () => {
 		getAsset.mockImplementation(async (_id, transformation) => {
 			transformation.transforms.push(['toFormat', transformation.format, {}]);
-			return { stream: Readable.from(['content']), file, stat: { size: 7 } };
+			return { stream: Readable.from(['content']), file, stat: { size: 7, modified: storedOn } };
 		});
 
 		const { etag } = (await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`)).headers;
