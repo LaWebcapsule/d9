@@ -2,6 +2,7 @@ import type { Range } from '@wbce-d9/storage';
 import { parseJSON } from '@wbce-d9/utils';
 import contentDisposition from 'content-disposition';
 import { Router } from 'express';
+import fresh from 'fresh';
 import helmet from 'helmet';
 import { merge, pick } from 'lodash-es';
 import hash from 'object-hash';
@@ -176,7 +177,8 @@ router.get(
 
 		const isHead = req.method.toLowerCase() === 'head';
 
-		const isConditional = req.headers['if-none-match'] !== undefined || req.headers['if-modified-since'] !== undefined;
+		// Last-Modified only has a one-second resolution, so a replacement within that second would match it
+		const isConditional = req.headers['if-none-match'] !== undefined;
 
 		// Taken before the transformation is resolved, as resolving alters it
 		const transformationKey = hash(transformation);
@@ -192,8 +194,9 @@ router.get(
 			asset = await service.getAsset(id, transformation, range);
 		}
 
-		const setValidators = (modifiedOn: Date | string | number, filesize: number) => {
-			res.setHeader('ETag', `W/"${hash({ id, modified_on: modifiedOn, filesize, transformationKey })}"`);
+		const setValidators = (modifiedOn: Date | string | number, filesize: number, type: string | null) => {
+			// The type selects the policy a 304 sends, so it must not be applied to a body of another type
+			res.setHeader('ETag', `W/"${hash({ id, modified_on: modifiedOn, filesize, type, transformationKey })}"`);
 
 			// A preset can be edited under the same key, which only the ETag accounts for
 			if (res.locals['transformation'].key) return;
@@ -226,11 +229,19 @@ router.get(
 			});
 		};
 
-		setValidators(asset.file.modified_on, asset.file.filesize);
+		setValidators(asset.file.modified_on, asset.file.filesize, asset.file.type);
 
 		const cacheControl = getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true);
 
-		if (req.fresh) {
+		// If-Modified-Since is ignored when If-None-Match is present (RFC 9110 13.1.3), which req.fresh doesn't do
+		const isFresh =
+			isConditional &&
+			fresh(
+				{ 'if-none-match': req.headers['if-none-match'], 'cache-control': req.headers['cache-control'] },
+				{ etag: res.getHeader('ETag') }
+			);
+
+		if (isFresh) {
 			setContentSecurityPolicy(asset.file.type);
 			res.setHeader('Cache-Control', cacheControl);
 			res.setHeader('Vary', vary.join(', '));
@@ -242,7 +253,7 @@ router.get(
 			res.removeHeader('ETag');
 			res.removeHeader('Last-Modified');
 			asset = await service.getAsset(id, transformation, range);
-			setValidators(asset.file.modified_on, asset.file.filesize);
+			setValidators(asset.file.modified_on, asset.file.filesize, asset.file.type);
 		}
 
 		const { stream, file, stat } = asset;

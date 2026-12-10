@@ -107,13 +107,55 @@ describe('GET /assets/:id', () => {
 		expect(getAsset).not.toHaveBeenCalled();
 	});
 
-	it('answers a matching If-Modified-Since with a 304 without opening the asset stream', async () => {
+	it('sends the content for an If-Modified-Since alone, which a replacement within the same second would match', async () => {
 		const { lastModified } = await getValidators();
+		const replaced = { ...file, modified_on: '2026-01-01T00:00:00.500Z', filesize: 8 };
+
+		getAsset.mockImplementation(async () => ({
+			stream: Readable.from(['replaced']),
+			file: replaced,
+			stat: { size: 8 },
+		}));
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-Modified-Since', lastModified);
 
+		expect(response.statusCode).toBe(200);
+		expect(response.body.toString()).toBe('replaced');
+		expect(getAssetInfo).not.toHaveBeenCalled();
+	});
+
+	it('ignores If-Modified-Since when If-None-Match matches', async () => {
+		const { etag } = await getValidators();
+
+		const response = await request(app)
+			.get(`/assets/${FILE_ID}`)
+			.set('If-None-Match', etag)
+			.set('If-Modified-Since', 'Thu, 01 Jan 2025 00:00:00 GMT');
+
 		expect(response.statusCode).toBe(304);
 		expect(getAsset).not.toHaveBeenCalled();
+	});
+
+	it('matches an If-None-Match list with a weak comparison', async () => {
+		const { etag } = await getValidators();
+
+		const response = await request(app)
+			.get(`/assets/${FILE_ID}`)
+			.set('If-None-Match', `W/"other", ${etag.slice(2)}`);
+
+		expect(response.statusCode).toBe(304);
+	});
+
+	it('sends the content for a matching If-None-Match with Cache-Control: no-cache', async () => {
+		const { etag } = await getValidators();
+
+		const response = await request(app)
+			.get(`/assets/${FILE_ID}`)
+			.set('If-None-Match', etag)
+			.set('Cache-Control', 'no-cache');
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.toString()).toBe('content');
 	});
 
 	it('answers a HEAD with a matching If-None-Match with a 304', async () => {
@@ -141,6 +183,24 @@ describe('GET /assets/:id', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.headers['etag']).not.toBe(etag);
 		expect(response.body.toString()).toBe('replaced');
+	});
+
+	it('sends the content when a replacement only changes the type, which selects the asset policy', async () => {
+		const { etag } = await getValidators();
+		const replaced = { ...file, type: 'application/pdf' };
+		getAssetInfo.mockResolvedValue({ file: replaced, stat: { size: 7 } });
+
+		getAsset.mockImplementation(async () => ({
+			stream: Readable.from(['content']),
+			file: replaced,
+			stat: { size: 7 },
+		}));
+
+		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.headers['etag']).not.toBe(etag);
+		expect(response.headers['content-security-policy']).not.toContain('sandbox');
 	});
 
 	it('answers a 304 with the asset policy rather than the application one', async () => {
@@ -194,6 +254,20 @@ describe('GET /assets/:id', () => {
 
 		expect(getAsset).toHaveBeenLastCalledWith(FILE_ID, expect.objectContaining({ format: 'jpg' }), undefined);
 		expect(response.headers['vary']).toContain('Accept');
+	});
+
+	it('answers a 304 for a preset with a matching If-None-Match and an If-Modified-Since', async () => {
+		const path = `/assets/${FILE_ID}?key=system-small-cover`;
+		const { etag } = (await request(app).get(path)).headers;
+		vi.clearAllMocks();
+
+		const response = await request(app)
+			.get(path)
+			.set('If-None-Match', etag!)
+			.set('If-Modified-Since', 'Thu, 01 Jan 2026 00:00:00 GMT');
+
+		expect(response.statusCode).toBe(304);
+		expect(getAsset).not.toHaveBeenCalled();
 	});
 
 	it('does not send Last-Modified for a preset, which can change under the same key', async () => {

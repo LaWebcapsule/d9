@@ -68,15 +68,17 @@ download will work on the _same_ domain, however it will have the file's "id" as
 Asset responses carry a weak `ETag` and, except for [preset transformations](#preset-transformations), a `Last-Modified`
 header. How long a browser or a CDN may reuse its copy is set by
 [`ASSETS_CACHE_TTL`](/self-hosted/config-options#assets). Once that copy expires, the client can revalidate it with
-`If-None-Match` or `If-Modified-Since`: if the file and the requested transformation haven't changed, the API answers
-`304 Not Modified` and doesn't send the file again.
+`If-None-Match`: if the file and the requested transformation haven't changed, the API answers `304 Not Modified` and
+doesn't send the file again.
 
 A few limitations apply:
 
 - A revalidation still checks that the file exists in the storage, and generates a missing transformation.
-- The `ETag` is derived from the file's modification date and size. On a database that stores dates to the second, such
-  as MySQL or MariaDB, a file replaced by another file of the same size within the same second keeps its `ETag`.
-- When a request sends both `If-None-Match` and `If-Modified-Since`, both must match for a `304`.
+- The `ETag` is derived from the file's modification date, size and type. On a database that stores dates to the second,
+  such as MySQL or MariaDB, a file replaced by another file of the same size and type within the same second keeps its
+  `ETag`.
+- `If-Modified-Since` is ignored, and alone it always returns the file: `Last-Modified` only has a one-second
+  resolution, so it can't tell apart a file replaced within the same second.
 - `If-Range` isn't supported: a `Range` request always returns the requested part of the current file.
 
 ---

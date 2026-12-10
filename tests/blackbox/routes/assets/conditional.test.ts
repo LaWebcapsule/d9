@@ -66,7 +66,7 @@ describe('/assets conditional requests', () => {
 		});
 	});
 
-	describe('GET /assets/:id with a matching If-Modified-Since', () => {
+	describe('GET /assets/:id with only a matching If-Modified-Since', () => {
 		describe.each(storages)('Storage: %s', (storage) => {
 			it.each(vendors)('%s', async (vendor) => {
 				// Setup
@@ -83,7 +83,8 @@ describe('/assets conditional requests', () => {
 					.set('If-Modified-Since', initial.headers['last-modified']);
 
 				// Assert
-				expect(response.statusCode).toBe(304);
+				expect(response.statusCode).toBe(200);
+				expect(response.headers['etag']).toBe(initial.headers['etag']);
 			});
 		});
 	});

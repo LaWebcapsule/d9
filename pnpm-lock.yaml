@@ -440,6 +440,9 @@ importers:
       flat:
         specifier: 5.0.2
         version: 5.0.2
+      fresh:
+        specifier: 0.5.2
+        version: 0.5.2
       fs-extra:
         specifier: 'catalog:'
         version: 11.1.1
@@ -636,6 +639,9 @@ importers:
       '@types/flat':
         specifier: 5.0.2
         version: 5.0.2
+      '@types/fresh':
+        specifier: 0.5.3
+        version: 0.5.3
       '@types/fs-extra':
         specifier: 'catalog:'
         version: 11.0.1
@@ -4391,6 +4397,9 @@ packages:
 
   '@types/flat@5.0.2':
     resolution: {integrity: sha512-3zsplnP2djeps5P9OyarTxwRpMLoe5Ash8aL9iprw0JxB+FAHjY+ifn4yZUuW4/9hqtnmor6uvjSRzJhiVbrEQ==}
+
+  '@types/fresh@0.5.3':
+    resolution: {integrity: sha512-eZBbataAbl5t/G/klkfp/dyjOD8LlEC5L1zBrSerj500xJZS2SRxG2dsdlaWMADTm4pT7e0CxAU+8S3PfMuZpw==}
 
   '@types/fs-extra@11.0.1':
     resolution: {integrity: sha512-MxObHvNl4A69ofaTRU8DFqvgzzv8s9yRtaPPm5gud9HDNvpB3GPQFvNuTWAI59B9huVGV5jXYJwbCsmBsOGYWA==}
@@ -13793,6 +13802,8 @@ snapshots:
   '@types/file-saver@2.0.5': {}
 
   '@types/flat@5.0.2': {}
+
+  '@types/fresh@0.5.3': {}
 
   '@types/fs-extra@11.0.1':
     dependencies:
