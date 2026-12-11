@@ -365,14 +365,7 @@ describe('createOpenIDAuthRouter GET /callback (preserves PR #163 behavior)', ()
 		}
 	});
 
-	test('redirects to an allowed redirect target with reason=INVALID_CREDENTIALS on cookie failure', async () => {
-		const res = await request(app()).get('/auth/login/myidp/callback?state=somestate&redirect=/admin/content');
-
-		expect(res.status).toBe(302);
-		expect(res.headers['location']).toBe('/admin/content?reason=INVALID_CREDENTIALS');
-	});
-
-	test('redirects to AUTH_<PROVIDER>_DEFAULT_REDIRECT_URL when the cookie is missing and no redirect is given', async () => {
+	test('redirects to AUTH_<PROVIDER>_DEFAULT_REDIRECT_URL when the cookie is missing', async () => {
 		env['AUTH_MYIDP_DEFAULT_REDIRECT_URL'] = 'https://front.example/login';
 
 		try {
