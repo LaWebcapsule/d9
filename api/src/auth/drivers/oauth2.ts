@@ -210,7 +210,12 @@ export function createOAuth2AuthRouter(providerName: string): Router {
 				};
 			} catch (e: any) {
 				logger.warn(e, `[OAuth2] Couldn't verify OAuth2 cookie`);
-				throw new InvalidCredentialsException();
+
+				const loginUrl = new Url(env['PUBLIC_URL']).addPath('admin', 'login').toString();
+
+				const redirectTo = env[`AUTH_${providerName.toUpperCase()}_DEFAULT_REDIRECT_URL`] || loginUrl;
+
+				return res.redirect(`${redirectTo}?reason=INVALID_CREDENTIALS`);
 			}
 
 			const { verifier, redirect, prompt } = tokenData;
