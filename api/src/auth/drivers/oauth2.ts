@@ -215,7 +215,7 @@ export function createOAuth2AuthRouter(providerName: string): Router {
 
 				const redirectTo = env[`AUTH_${providerName.toUpperCase()}_DEFAULT_REDIRECT_URL`] || loginUrl;
 
-				return res.redirect(`${redirectTo}?reason=INVALID_CREDENTIALS`);
+				return res.redirect(new Url(redirectTo).setQuery('reason', 'INVALID_CREDENTIALS').toString());
 			}
 
 			const { verifier, redirect, prompt } = tokenData;

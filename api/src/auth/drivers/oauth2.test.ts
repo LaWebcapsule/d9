@@ -71,4 +71,18 @@ describe('createOAuth2AuthRouter GET /callback without the login cookie', () => 
 			delete env['AUTH_MYIDP_DEFAULT_REDIRECT_URL'];
 		}
 	});
+
+	test('keeps the query and fragment of AUTH_<PROVIDER>_DEFAULT_REDIRECT_URL', async () => {
+		env['AUTH_MYIDP_DEFAULT_REDIRECT_URL'] = 'https://front.example/login?tenant=acme#signin';
+
+		try {
+			const res = await request(app()).get('/auth/login/myidp/callback');
+
+			expect(res.status).toBe(302);
+
+			expect(res.headers['location']).toBe('https://front.example/login?tenant=acme&reason=INVALID_CREDENTIALS#signin');
+		} finally {
+			delete env['AUTH_MYIDP_DEFAULT_REDIRECT_URL'];
+		}
+	});
 });
