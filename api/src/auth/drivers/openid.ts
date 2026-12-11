@@ -309,8 +309,6 @@ export function createOpenIDAuthRouter(providerName: string): Router {
 	router.get(
 		'/callback',
 		asyncHandler(async (req, res, next) => {
-			const redirectUrl = req.query['redirect'] as string;
-			const validRedirectUrl = isRedirectAllowedOnLogin(redirectUrl, providerName) ? redirectUrl : null;
 			const state = req.query['state'] as string;
 
 			const cookieName = `openid.${providerName}.${state || ''}`;
@@ -331,8 +329,9 @@ export function createOpenIDAuthRouter(providerName: string): Router {
 
 				const loginUrl = new Url(env['PUBLIC_URL']).addPath('admin', 'login').toString();
 
-				const redirectTo = validRedirectUrl || loginUrl;
-				return res.redirect(`${redirectTo}?reason=INVALID_CREDENTIALS`);
+				const redirectTo = env[`AUTH_${providerName.toUpperCase()}_DEFAULT_REDIRECT_URL`] || loginUrl;
+
+				return res.redirect(new Url(redirectTo).setQuery('reason', 'INVALID_CREDENTIALS').toString());
 			}
 
 			const { verifier, redirect, prompt } = tokenData;
@@ -361,7 +360,6 @@ export function createOpenIDAuthRouter(providerName: string): Router {
 					codeVerifier: verifier,
 					state: req.query['state'],
 					iss: req.query['iss'],
-					redirect: validRedirectUrl,
 					callbackSearch: new URL(req.originalUrl, 'https://relative.invalid').search,
 				});
 			} catch (error: any) {

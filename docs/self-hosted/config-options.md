@@ -810,6 +810,7 @@ These flows rely on the `PUBLIC_URL` variable for redirecting. Ensure the variab
 | `AUTH_<PROVIDER>_LABEL`                     | Text to be presented on SSO button within App.                                                           | `<PROVIDER>`     |
 | `AUTH_<PROVIDER>_PARAMS`                    | Custom query parameters applied to the authorization URL.                                                | --               |
 | `AUTH_<PROVIDER>_REDIRECT_ALLOW_LIST`       | List of external URLs (including paths) allowed for redirecting after successful login, comma-separated. | --               |
+| `AUTH_<PROVIDER>_DEFAULT_REDIRECT_URL`      | Redirect URL when `/auth/login/<provider>/callback` can't retrieve the login redirect.                   | --               |
 
 <sup>[1]</sup> When authenticating, d9 will match the identifier value from the external user profile to a
 d9 users "External Identifier".
@@ -833,6 +834,7 @@ OpenID is an authentication protocol built on OAuth 2.0, and should be preferred
 | `AUTH_<PROVIDER>_LABEL`                     | Text to be presented on SSO button within App.                                                           | `<PROVIDER>`           |
 | `AUTH_<PROVIDER>_PARAMS`                    | Custom query parameters applied to the authorization URL.                                                | --                     |
 | `AUTH_<PROVIDER>_REDIRECT_ALLOW_LIST`       | List of external URLs (including paths) allowed for redirecting after successful login, comma-separated. | --                     |
+| `AUTH_<PROVIDER>_DEFAULT_REDIRECT_URL`      | Redirect URL when `/auth/login/<provider>/callback` can't retrieve the login redirect.                   | --                     |
 
 <sup>[1]</sup> When authenticating, d9 will match the identifier value from the external user profile to a
 d9 users "External Identifier".
