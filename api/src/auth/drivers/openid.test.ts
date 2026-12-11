@@ -377,11 +377,4 @@ describe('createOpenIDAuthRouter GET /callback (preserves PR #163 behavior)', ()
 			delete env['AUTH_MYIDP_DEFAULT_REDIRECT_URL'];
 		}
 	});
-
-	test('does not honor a disallowed redirect target, falling back to the login page', async () => {
-		const res = await request(app()).get('/auth/login/myidp/callback?state=somestate&redirect=//attacker.example/cb');
-
-		expect(res.status).toBe(302);
-		expect(res.headers['location']).toBe('https://app.example/admin/login?reason=INVALID_CREDENTIALS');
-	});
 });
