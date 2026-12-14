@@ -775,16 +775,6 @@ describe('edit conflicts', () => {
 		}
 	});
 
-	it('finds items by integer keys with leading zeros', async () => {
-		await service().updateOne(
-			'01',
-			{ title: 'Mine', $__meta: { onlyIf: { title: { _eq: 'Title' } } } },
-			{ emitEvents: false }
-		);
-
-		expect((await db('articles').first()).title).toBe('Mine');
-	});
-
 	it('does not link a nested many-to-one item that is gone', async () => {
 		await db('authors').where({ id: 5 }).delete();
 

@@ -133,7 +133,7 @@ type DetectConflictsOptions = {
 	 * The items to check, with the conditions for each of them. A `null` key is an item that doesn't exist, eg. a
 	 * singleton, reported as unavailable.
 	 */
-	items: { key: PrimaryKey | null; onlyIf: OnlyIf }[];
+	items: (ItemConditions | { key: null; onlyIf: OnlyIf })[];
 	action: 'update' | 'delete';
 	emitEvents?: boolean | undefined;
 };
@@ -161,7 +161,7 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 	// REPEATABLE READ), when the transaction already read something before, as is the case for nested items
 	// Read even without any key, so the permissions are checked whether the item exists or not
 	const rows = await itemsService.readMany(
-		items.map((item) => item.key).filter((key): key is PrimaryKey => key !== null),
+		items.map((item) => item.key).filter((key) => key !== null),
 		// Oracle applies a limit by wrapping the query, which then can't lock rows anymore
 		{ fields: fields.length > 0 ? fields : [primaryKeyField], limit: -1 },
 		// The primary key isn't requested, but needed to tell the rows apart
@@ -172,19 +172,13 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 	// themselves only reach users who could read them
 	validateConditionFields(schema, collection, fields);
 
-	// Integer keys like "01" find the row with the key 1
-	const isIntegerKey = ['integer', 'bigInteger'].includes(
-		schema.collections[collection]!.fields[primaryKeyField]!.type
-	);
-
-	// Without leading zeros, as numbers could lose the precision of big integers
-	const normalizeKey = (key: unknown) => (isIntegerKey ? String(key).replace(/^(-?)0+(?=\d)/, '$1') : String(key));
-	const isSameKey = (a: unknown, b: unknown) => normalizeKey(a) === normalizeKey(b);
+	// Keys from the URL are strings, and big integers can be read back as strings
+	const isSameKey = (a: unknown, b: unknown) => String(a) === String(b);
 
 	const conflicts: Conflict[] = [];
 
 	for (const { key, onlyIf } of items) {
-		const row = key === null ? undefined : rows.find((row) => isSameKey(row[primaryKeyField], key));
+		const row = rows.find((row) => isSameKey(row[primaryKeyField], key));
 
 		if (!row) {
 			conflicts.push({ collection, key, action, type: 'unavailable' });
