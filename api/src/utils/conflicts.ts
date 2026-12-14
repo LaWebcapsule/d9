@@ -155,8 +155,6 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 	const primaryKeyField = schema.collections[collection]!.primary;
 	const fields = uniq(items.flatMap((item) => Object.keys(item.onlyIf)));
 
-	validateConditionFields(schema, accountability, collection, fields);
-
 	const itemsService = new ItemsService(collection, { knex, schema, accountability });
 
 	// A separate read after locking could return the values of an older snapshot (MySQL / MariaDB with
@@ -169,6 +167,10 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 		// The primary key isn't requested, but needed to tell the rows apart
 		{ forUpdate: true, stripNonRequested: false, ...(emitEvents !== undefined && { emitEvents }) }
 	);
+
+	// After the read, which rejects the fields the user isn't allowed to read: the errors about the fields
+	// themselves only reach users who could read them
+	validateConditionFields(schema, collection, fields);
 
 	// Integer keys like "01" find the row with the key 1
 	const isIntegerKey = ['integer', 'bigInteger'].includes(
@@ -236,31 +238,11 @@ export function isUnavailable(conflicts: Conflict[] | undefined, collection: str
 }
 
 /**
- * Only fields that are returned as they are stored can be compared. Users who aren't allowed to read a field get
- * the same error for unknown fields, so the errors don't tell which fields exist or which ones are sensitive.
+ * Only fields that are returned as they are stored can be compared. Called after the values were read with the
+ * permissions of the user, so the errors don't tell users which fields exist or which ones are sensitive.
  */
-export function validateConditionFields(
-	schema: SchemaOverview,
-	accountability: Accountability | null,
-	collection: string,
-	fields: string[]
-) {
+export function validateConditionFields(schema: SchemaOverview, collection: string, fields: string[]) {
 	const collectionInfo = schema.collections[collection]!;
-
-	if (accountability && accountability.admin !== true) {
-		const permission = accountability.permissions?.find(
-			(permission) => permission.action === 'read' && permission.collection === collection
-		);
-
-		if (!permission) throw new ForbiddenException();
-
-		const allowedFields = permission.fields ?? [];
-
-		for (const field of fields) {
-			if (!collectionInfo.fields[field]) throw new ForbiddenException();
-			if (!allowedFields.includes('*') && !allowedFields.includes(field)) throw new ForbiddenException();
-		}
-	}
 
 	for (const field of fields) {
 		const fieldInfo = collectionInfo.fields[field];

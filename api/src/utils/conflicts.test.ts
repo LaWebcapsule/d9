@@ -996,9 +996,9 @@ describe('edit conflicts', () => {
 			const update = (onlyIf: Record<string, unknown>) =>
 				editor.updateOne(1, { title: 'Mine', $__meta: { onlyIf } }, { emitEvents: false });
 
-			const readable = fields.includes('*') && field !== 'unknown';
+			// Users who can read every field already know which ones exist and which ones are sensitive
+			const readable = fields.includes('*');
 
-			// Fields the user can read can be named, the error for them is no secret
 			await expect(update({ [field]: { _sha256: sha256Digest(null) } })).rejects.toThrow(
 				readable ? InvalidPayloadException : ForbiddenException
 			);
