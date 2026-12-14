@@ -1,5 +1,23 @@
 # @wbce-d9/app
 
+## 11.5.2
+
+### Patch Changes
+
+- [#558](https://github.com/LaWebcapsule/d9/pull/558)
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a) - security: bump
+  dompurify to 3.5.1 (GHSA-hrxw-jjj6-2g2j / CVE-2026-144292, GHSA-qm7q-q8h9-jg8q / CVE-2026-140391)
+
+- [#558](https://github.com/LaWebcapsule/d9/pull/558)
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a) - security: bump
+  vue-i18n and @intlify/core-base to 11.4.29 (GHSA-9qc3-h48f-7h96 / CVE-2026-144408, GHSA-786j-gfwp-vhm5 /
+  CVE-2026-144406)
+
+- [#557](https://github.com/LaWebcapsule/d9/pull/557)
+  [`d5dfa2f`](https://github.com/LaWebcapsule/d9/commit/d5dfa2f6588483d0de5caa530de87cf4cf6166d7) - Fixed "Download Page
+  as CSV", which did nothing since the alias fields rework: relational values are now read from their alias in the table
+  layout, and from their field key in the cards, calendar and map layouts
+
 ## 11.5.1
 
 ### Patch Changes
