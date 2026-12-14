@@ -13,6 +13,7 @@ an item with conditions is unavailable (deleted or not readable), the save is ro
 items, and what filter hooks do outside of the update) and the API responds with `409 CONFLICT` and the list of
 conflicts. The item page of the Content module sends these conditions for the item and the items edited in its
 relational interfaces (including translations), and shows the conflicting versions to choose from. Other pages and
-extensions save without conditions, as before. Requests without conditions behave as before. Added the `forUpdate`
+extensions save without conditions, as before. Items with `$__meta`, even `onlyIf: {}` (sent when only nested items
+changed), are read with the read hooks and locked. Requests without conditions behave as before. Added the `forUpdate`
 option to reads of the `ItemsService`, which locks the read rows until the transaction the service uses finishes (not on
 SQLite and Redshift). "Save as Copy" no longer keeps loading forever when the item can't be read.
