@@ -15,5 +15,4 @@ conflicts. The item page of the Content module sends these conditions for the it
 relational interfaces (including translations), and shows the conflicting versions to choose from. Other pages and
 extensions save without conditions, as before. Requests without conditions behave as before. Added the `forUpdate`
 option to reads of the `ItemsService`, which locks the read rows until the transaction the service uses finishes (not on
-SQLite and Redshift). When the item was deleted, the conflict drawer opens a new item with the loaded values and the
-changes. "Save as Copy" no longer keeps loading forever when the item can't be read.
+SQLite and Redshift). "Save as Copy" no longer keeps loading forever when the item can't be read.

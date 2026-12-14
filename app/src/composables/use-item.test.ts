@@ -8,7 +8,6 @@ import { computed, ref } from 'vue';
 
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
-import { useUserStore } from '@/stores/user';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { sha256Digest } from '@wbce-d9/utils';
 import { flushPromises } from '@vue/test-utils';
@@ -554,16 +553,6 @@ describe('Edit conflicts', () => {
 		await saveAsCopy();
 
 		expect(api.post).toHaveBeenCalledWith('/items/test', { title: 'Mine', status: 'draft' });
-	});
-
-	test('gives the loaded values with the edits for a new item, without the primary key', async () => {
-		useUserStore().currentUser = { role: { id: 'admin', admin_access: true } } as any;
-
-		const { edits, getEditsAsNewItem } = await setup();
-
-		edits.value = { title: 'Mine', $__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } } };
-
-		expect(getEditsAsNewItem()).toEqual({ title: 'Mine', status: 'draft' });
 	});
 
 	test('stops saving and shows the error when the item to copy cannot be read', async () => {

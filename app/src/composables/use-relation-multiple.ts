@@ -6,7 +6,6 @@ import {
 	META_KEY,
 	getDeleteKey,
 	getOnlyIf,
-	registerLoadedList,
 	useDetectConflicts,
 	withDeleteConditions,
 	withOnlyIf,
@@ -55,18 +54,6 @@ export function useRelationMultiple(
 	const existingItemCount = ref(0);
 
 	const { cleanItem, getPage, isLocalItem, getItemEdits, isEmpty } = useUtil();
-
-	// When the item is gone, a new item can be created from what the list showed
-	registerLoadedList(() => {
-		const info = relation.value;
-		const parentRelation = info?.type === 'o2m' ? info.relation : info?.junction;
-		const parentCollection = parentRelation?.related_collection;
-		const field = parentRelation?.meta?.one_field;
-
-		if (!parentCollection || !field) return null;
-
-		return { collection: parentCollection, key: itemId.value, field, items: fetchedItems.value };
-	});
 
 	const _value = computed<ChangesItem>({
 		get() {

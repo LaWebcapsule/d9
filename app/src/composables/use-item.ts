@@ -9,8 +9,6 @@ import {
 	EditConflict,
 	META_KEY,
 	OnlyIf,
-	getLoadedLists,
-	getNewItemValues,
 	getOnlyIf,
 	provideDetectConflicts,
 	resolveEditConflicts,
@@ -51,7 +49,6 @@ type UsableItem = {
 	validationErrors: Ref<any[]>;
 	conflicts: Ref<EditConflict[] | null>;
 	resolveConflicts: (choices: ConflictChoice[]) => Promise<any>;
-	getEditsAsNewItem: () => Record<string, any>;
 };
 
 type UseItemOptions = {
@@ -71,7 +68,7 @@ export function useItem(
 	const { info: collectionInfo, primaryKeyField } = useCollection(collection);
 
 	// Nested items get their conditions from the relational interfaces and item drawers on this page
-	const loadedLists = provideDetectConflicts(detectConflicts);
+	provideDetectConflicts(detectConflicts);
 
 	const item = ref<Record<string, any> | null>(null);
 	const error = ref<any>(null);
@@ -149,7 +146,6 @@ export function useItem(
 		validationErrors,
 		conflicts,
 		resolveConflicts,
-		getEditsAsNewItem,
 	};
 
 	async function getItem() {
@@ -299,17 +295,6 @@ export function useItem(
 		if (!hasEdits.value) return item.value;
 
 		return await save();
-	}
-
-	/**
-	 * The loaded values with the edits, including the related items the lists on the page loaded, for creating a
-	 * new item when the item they were made to is gone
-	 */
-	function getEditsAsNewItem() {
-		const key = isSingle.value ? loadedItem.value?.[primaryKeyField.value?.field ?? ''] : primaryKey.value;
-		const lists = key === null || key === undefined ? {} : getLoadedLists(loadedLists, collection.value, key);
-
-		return getNewItemValues(collection.value, loadedItem.value ?? {}, edits.value, lists);
 	}
 
 	async function saveAsCopy() {

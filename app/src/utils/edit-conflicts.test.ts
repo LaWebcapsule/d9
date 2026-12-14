@@ -7,16 +7,7 @@ import { Field, Relation } from '@wbce-d9/types';
 import { sha256Digest } from '@wbce-d9/utils';
 import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import {
-	EditConflict,
-	getLoadedLists,
-	getNewItemValues,
-	getOnlyIf,
-	resolveEditConflicts,
-	stripMeta,
-	walkEdits,
-	withOnlyIf,
-} from './edit-conflicts';
+import { EditConflict, getOnlyIf, resolveEditConflicts, stripMeta, walkEdits, withOnlyIf } from './edit-conflicts';
 
 function field(collection: string, name: string, type = 'string', primary = false, special?: string[]): Field {
 	return {
@@ -239,117 +230,6 @@ describe('stripMeta', () => {
 			title: 'Title',
 			translations: { create: [], update: [{ id: 10, body: 'Body' }], delete: [11, 12] },
 		});
-	});
-});
-
-describe('getNewItemValues', () => {
-	const loaded = {
-		id: 1,
-		title: 'Title',
-		author: { id: 'u1', name: 'Jane' },
-		secret: '**********',
-		translations: [10, 11],
-	};
-
-	const edits = {
-		title: 'Mine',
-		$__meta: { onlyIf: { title: { _sha256: sha256Digest('Title') } } },
-		translations: {
-			create: [{ languages_code: 'fr', body: 'Nouveau' }],
-			update: [{ id: 10, body: 'Changed', $__meta: { onlyIf: { body: { _sha256: sha256Digest('Body') } } } }],
-			delete: [{ id: 11, $__meta: { onlyIf: {} } }],
-		},
-	};
-
-	const loadedTranslations = [
-		{ id: 10, articles_id: 1, languages_code: { code: 'en' }, body: 'Body' },
-		{ id: 11, articles_id: 1, languages_code: { code: 'de' }, body: 'Inhalt' },
-		{ id: 12, articles_id: 1, languages_code: { code: 'es' }, body: 'Cuerpo' },
-	];
-
-	beforeEach(() => {
-		useUserStore().currentUser = { role: { id: 'admin', admin_access: true } } as any;
-	});
-
-	test('copies the loaded values and related items with the edits, as new items', () => {
-		expect(getNewItemValues('articles', loaded, edits, { translations: loadedTranslations })).toEqual({
-			title: 'Mine',
-			author: 'u1',
-			translations: {
-				create: [
-					{ languages_code: 'en', body: 'Changed' },
-					{ languages_code: 'es', body: 'Cuerpo' },
-					{ languages_code: 'fr', body: 'Nouveau' },
-				],
-				update: [],
-				delete: [],
-			},
-		});
-	});
-
-	test('copies the loaded related items when they were not edited', () => {
-		expect(getNewItemValues('articles', loaded, {}, { translations: loadedTranslations.slice(0, 1) })).toEqual({
-			title: 'Title',
-			author: 'u1',
-			translations: { create: [{ languages_code: 'en', body: 'Body' }], update: [], delete: [] },
-		});
-	});
-
-	test('keeps edited related items that no list loaded, to link them to the new item', () => {
-		expect(getNewItemValues('articles', loaded, edits)).toEqual({
-			title: 'Mine',
-			author: 'u1',
-			translations: {
-				create: [{ languages_code: 'fr', body: 'Nouveau' }],
-				update: [{ id: 10, body: 'Changed' }],
-				delete: [],
-			},
-		});
-
-		expect(getNewItemValues('articles', loaded, { title: 'Mine' })).toEqual({ title: 'Mine', author: 'u1' });
-	});
-
-	test('only keeps loaded values and edits of fields the user is allowed to create', () => {
-		useUserStore().currentUser = { role: { id: 'editor', admin_access: false } } as any;
-
-		usePermissionsStore().permissions = [
-			{ role: 'editor', collection: 'articles', action: 'create', permissions: {}, fields: ['title'] },
-		] as any;
-
-		expect(getNewItemValues('articles', loaded, {})).toEqual({ title: 'Title' });
-
-		expect(getNewItemValues('articles', loaded, edits, { translations: loadedTranslations })).toEqual({
-			title: 'Mine',
-		});
-	});
-
-	test('only copies related items the user is allowed to create', () => {
-		useUserStore().currentUser = { role: { id: 'editor', admin_access: false } } as any;
-
-		usePermissionsStore().permissions = [
-			{ role: 'editor', collection: 'articles', action: 'create', permissions: {}, fields: ['*'] },
-		] as any;
-
-		// The new translation was created in the form, the loaded ones can't be copied
-		expect(getNewItemValues('articles', loaded, edits, { translations: loadedTranslations })).toEqual({
-			title: 'Mine',
-			author: 'u1',
-			translations: { create: [{ languages_code: 'fr', body: 'Nouveau' }], update: [], delete: [] },
-		});
-	});
-});
-
-describe('getLoadedLists', () => {
-	test('gives the loaded lists of an item by field', () => {
-		const items = [{ id: 10 }];
-
-		const loadedLists = new Set([
-			() => ({ collection: 'articles', key: 1, field: 'translations', items }),
-			() => ({ collection: 'articles', key: 2, field: 'translations', items: [{ id: 20 }] }),
-			() => null,
-		]);
-
-		expect(getLoadedLists(loadedLists, 'articles', '1')).toEqual({ translations: items });
 	});
 });
 

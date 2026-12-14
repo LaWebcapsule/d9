@@ -5,7 +5,7 @@ import { useUserStore } from '@/stores/user';
 import type { Relation } from '@wbce-d9/types';
 import { getRelationType, sha256Digest } from '@wbce-d9/utils';
 import { cloneDeep, isPlainObject, pick } from 'lodash';
-import { InjectionKey, getCurrentInstance, inject, onBeforeUnmount, provide } from 'vue';
+import { InjectionKey, getCurrentInstance, inject, provide } from 'vue';
 
 /**
  * Reserved key for information about a change that is not part of the item itself, currently only `onlyIf`
@@ -15,30 +15,11 @@ export const META_KEY = '$__meta';
 export const DETECT_CONFLICTS: InjectionKey<boolean> = Symbol('detect-conflicts');
 
 /**
- * The related items a list interface loaded for the field of an item
- */
-export type LoadedList = { collection: string; key: string | number; field: string; items: Record<string, any>[] };
-
-/**
- * The lists of related items shown on the page, so a new item can be created from them when the item is gone
- */
-export type LoadedLists = Set<() => LoadedList | null>;
-
-const LOADED_LISTS: InjectionKey<LoadedLists> = Symbol('loaded-lists');
-
-/**
  * Let the relational interfaces and item drawers below the current component add the conditions for detecting
  * conflicting changes to their edits. Only for pages that show the reported conflicts.
  */
-export function provideDetectConflicts(detectConflicts: boolean): LoadedLists {
-	const loadedLists: LoadedLists = new Set();
-
-	if (getCurrentInstance()) {
-		provide(DETECT_CONFLICTS, detectConflicts);
-		if (detectConflicts) provide(LOADED_LISTS, loadedLists);
-	}
-
-	return loadedLists;
+export function provideDetectConflicts(detectConflicts: boolean) {
+	if (getCurrentInstance()) provide(DETECT_CONFLICTS, detectConflicts);
 }
 
 /**
@@ -47,37 +28,6 @@ export function provideDetectConflicts(detectConflicts: boolean): LoadedLists {
  */
 export function useDetectConflicts(): boolean {
 	return getCurrentInstance() ? inject(DETECT_CONFLICTS, false) : false;
-}
-
-/**
- * Tell the page which related items a list interface loaded, as long as the interface is shown
- */
-export function registerLoadedList(getList: () => LoadedList | null) {
-	if (!getCurrentInstance()) return;
-
-	const loadedLists = inject(LOADED_LISTS, null);
-	if (!loadedLists) return;
-
-	loadedLists.add(getList);
-	onBeforeUnmount(() => loadedLists.delete(getList));
-}
-
-/**
- * The loaded related items of an item, by field
- */
-export function getLoadedLists(
-	loadedLists: LoadedLists,
-	collection: string,
-	key: string | number
-): Record<string, Record<string, any>[]> {
-	const result: Record<string, Record<string, any>[]> = {};
-
-	for (const getList of loadedLists) {
-		const list = getList();
-		if (list?.collection === collection && String(list.key) === String(key)) result[list.field] = list.items;
-	}
-
-	return result;
 }
 
 /**
@@ -280,110 +230,6 @@ export function stripMeta(collection: string, edits: Record<string, any>): Recor
 	});
 
 	return result;
-}
-
-/**
- * The values for a new item from the loaded values and the edits of an item that is gone, like a copy of what the
- * form showed. Without the primary key, it's a new item. The related items of the lists become new items too, with
- * the edits made to them: the ones that were linked to the item that is gone may be gone as well.
- */
-export function getNewItemValues(
-	collection: string,
-	loaded: Record<string, any>,
-	edits: Record<string, any>,
-	loadedLists: Record<string, Record<string, any>[]> = {}
-): Record<string, any> {
-	const fieldsStore = useFieldsStore();
-	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(collection)?.field;
-	const permission = usePermissionsStore().getPermissionsForUser(collection, 'create');
-	const isAdmin = useUserStore().isAdmin;
-
-	const canCreate = (field: string) =>
-		isAdmin || !!permission?.fields?.includes('*') || !!permission?.fields?.includes(field);
-
-	const values: Record<string, any> = {};
-
-	for (const field of Object.keys(loaded)) {
-		const fieldInfo = fieldsStore.getField(collection, field);
-
-		if (field === primaryKeyField || !fieldInfo || fieldInfo.type === 'alias' || !canCreate(field)) continue;
-		if (fieldInfo.meta?.special?.some((special) => UNCHECKED_SPECIALS.includes(special))) continue;
-
-		const value = getStoredValue(collection, field, loaded);
-		if (value !== UNKNOWN) values[field] = value;
-	}
-
-	const strippedEdits = stripMeta(collection, edits);
-
-	// The form for the new item can't change fields the user isn't allowed to create, the API would reject them
-	for (const [field, value] of Object.entries(strippedEdits)) {
-		if (field === primaryKeyField || fieldsStore.getField(collection, field)?.type === 'alias') continue;
-		if (canCreate(field)) values[field] = value;
-	}
-
-	const listFields = new Set([...Object.keys(strippedEdits), ...Object.keys(loadedLists)]);
-
-	for (const field of listFields) {
-		if (fieldsStore.getField(collection, field)?.type !== 'alias' || !canCreate(field)) continue;
-
-		const list = getNewListValues(collection, field, strippedEdits[field], loadedLists[field] ?? []);
-		if (list) values[field] = list;
-	}
-
-	return values;
-}
-
-/**
- * The changes for the related items of a list field of a new item: the loaded items with their edits and the
- * items that were created, without the ones that were removed
- */
-function getNewListValues(
-	collection: string,
-	field: string,
-	edits: unknown,
-	loadedItems: Record<string, any>[]
-): { create: Record<string, any>[]; update: Record<string, any>[]; delete: never[] } | null {
-	const relation = useRelationsStore()
-		.getRelationsForField(collection, field)
-		.find((relation) => getRelationType({ relation, collection, field }) === 'o2m');
-
-	if (!relation) return null;
-
-	const relatedCollection = relation.collection;
-	const reverseField = relation.field;
-	const relatedPrimaryKeyField = useFieldsStore().getPrimaryKeyFieldForCollection(relatedCollection)?.field;
-
-	if (!relatedPrimaryKeyField) return null;
-
-	const alterations: Record<string, any[]> = isPlainObject(edits) ? (edits as Record<string, any[]>) : {};
-	const removed = new Set((alterations['delete'] ?? []).map((key) => String(key)));
-	const updates: Record<string, any>[] = [...(alterations['update'] ?? [])];
-
-	// The link to the item that is gone would point to the wrong item, the API links them to the new item
-	const withoutLink = ({ [reverseField]: _link, ...item }: Record<string, any>) => item;
-
-	const create: Record<string, any>[] = [];
-
-	// Copies of the related items need permission to create them, the API would reject the whole new item otherwise
-	const canCreateRelated =
-		useUserStore().isAdmin || !!usePermissionsStore().getPermissionsForUser(relatedCollection, 'create');
-
-	for (const item of loadedItems) {
-		const key = item[relatedPrimaryKeyField];
-		if (removed.has(String(key))) continue;
-
-		const index = updates.findIndex((update) => String(update[relatedPrimaryKeyField]) === String(key));
-		const [itemEdits] = index === -1 ? [{}] : updates.splice(index, 1);
-
-		if (canCreateRelated) create.push(withoutLink(getNewItemValues(relatedCollection, item, itemEdits ?? {})));
-	}
-
-	create.push(...(alterations['create'] ?? []).map(withoutLink));
-
-	// Existing items that were added to the list, they are linked to the new item
-	const update = updates.map(withoutLink);
-
-	return create.length > 0 || update.length > 0 ? { create, update, delete: [] } : null;
 }
 
 type Visitor = {
