@@ -374,24 +374,20 @@ async function getDBQuery(
 		}
 	}
 
-	if (!forUpdate) return wrapperQuery;
-
-	if (getDatabaseClient(knex) === 'oracle') {
-		// Oracle can't lock the rows of a query that joins a DISTINCT subquery. Lock them with a query of their own:
-		// the read that follows sees them as they are after that (READ COMMITTED).
-		await knex
-			.select(primaryKey)
-			.from(table)
-			.whereIn(primaryKey, knex.select(`inner.${primaryKey}`).from(dbQuery))
-			.forUpdate();
-
-		return wrapperQuery;
-	}
-
-	return lockRows(knex, wrapperQuery, table);
+	return forUpdate ? lockRows(knex, wrapperQuery, table, { query: dbQuery, primaryKey }) : wrapperQuery;
 }
 
-function lockRows(knex: Knex, dbQuery: Knex.QueryBuilder, table: string): Knex.QueryBuilder {
+/**
+ * Lock the rows `dbQuery` reads from `table` until the transaction of `knex` finishes.
+ *
+ * @param innerQuery The DISTINCT subquery `dbQuery` joins to select the rows of `table`, if any
+ */
+async function lockRows(
+	knex: Knex,
+	dbQuery: Knex.QueryBuilder,
+	table: string,
+	innerQuery?: { query: Knex.QueryBuilder; primaryKey: string }
+): Promise<Knex.QueryBuilder> {
 	const client = getDatabaseClient(knex);
 
 	// SQLite serializes writes on its own, Redshift doesn't support row locks
@@ -399,6 +395,20 @@ function lockRows(knex: Knex, dbQuery: Knex.QueryBuilder, table: string): Knex.Q
 
 	// Knex adds the table hint after the joins, where MS SQL doesn't accept it
 	if (client === 'mssql') return dbQuery.from(knex.raw('?? with (UPDLOCK)', [table]));
+
+	if (client === 'oracle' && innerQuery) {
+		// Oracle can't lock the rows of a query that joins a DISTINCT subquery. Lock them with a query of their own:
+		// the read that follows sees them as they are after that (READ COMMITTED).
+		const { query, primaryKey } = innerQuery;
+
+		await knex
+			.select(primaryKey)
+			.from(table)
+			.whereIn(primaryKey, knex.select(`inner.${primaryKey}`).from(query.as('inner')))
+			.forUpdate();
+
+		return dbQuery;
+	}
 
 	// Postgres can't lock the rows of tables that are left joined, eg. for filters. Other vendors ignore the table.
 	return dbQuery.forUpdate(table);
