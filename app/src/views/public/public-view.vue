@@ -43,6 +43,7 @@ import { useI18n } from 'vue-i18n';
 import { cssVar } from '@wbce-d9/utils/browser';
 import Color from 'color';
 import { getTheme } from '@/utils/get-theme';
+import { isHex } from '@/utils/is-hex';
 import CrystalParallax from './components/crystal-parallax.vue';
 
 interface Props {
@@ -59,8 +60,11 @@ const serverStore = useServerStore();
 const { info } = storeToRefs(serverStore);
 
 const colors = computed(() => {
-	const primary = info.value?.project?.project_color || 'var(--primary)';
-	const primaryHex = primary.startsWith('var(--') ? cssVar(primary.substring(4, primary.length - 1)) : primary;
+	// Color() throws on an invalid color, which would break this page: the project color and --primary (which custom
+	// CSS can override) are only used when they are hex colors
+	const projectColor = info.value?.project?.project_color;
+	let primaryHex = projectColor && isHex(projectColor) ? projectColor : cssVar('--primary');
+	if (!isHex(primaryHex)) primaryHex = '#6644ff';
 	const isDark = getTheme() === 'dark';
 	const primaryColor = Color(primaryHex);
 

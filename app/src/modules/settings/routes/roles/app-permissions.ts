@@ -156,19 +156,8 @@ export const appRecommendedPermissions: Partial<Permission>[] = [
 		presets: {
 			role: '$CURRENT_ROLE',
 		},
-		fields: [
-			'id',
-			'name',
-			'collection',
-			'item',
-			'password',
-			'date_start',
-			'date_end',
-			'max_uses',
-			'times_used',
-			'date_created',
-			'user_created',
-		],
+		// No system-managed field: the id and the usage counter could otherwise be chosen by the creator
+		fields: ['name', 'collection', 'item', 'password', 'date_start', 'date_end', 'max_uses'],
 	},
 	{
 		collection: 'directus_shares',
@@ -178,19 +167,9 @@ export const appRecommendedPermissions: Partial<Permission>[] = [
 				_eq: '$CURRENT_USER',
 			},
 		},
-		fields: [
-			'id',
-			'name',
-			'collection',
-			'item',
-			'password',
-			'date_start',
-			'date_end',
-			'max_uses',
-			'times_used',
-			'date_created',
-			'user_created',
-		],
+		// No field the access to the share depends on (role, user_created, collection, item): the update permission
+		// only checks the share before the update, so they could be set to values its creator can't share
+		fields: ['name', 'password', 'date_start', 'date_end', 'max_uses'],
 	},
 	{
 		collection: 'directus_shares',

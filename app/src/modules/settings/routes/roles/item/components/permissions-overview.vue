@@ -5,8 +5,8 @@
 			<span class="instant-save">{{ t('saves_automatically') }}</span>
 		</h2>
 
-		<v-notice v-if="shareRoleWritable" type="warning" class="share-role-warning">
-			<div v-md="{ value: t('share_role_writable_warning'), target: '_blank' }" />
+		<v-notice v-if="sharePermissionsUnsafe" type="warning" class="share-permissions-warning">
+			<div v-md="{ value: t('share_permissions_unsafe_warning'), target: '_blank' }" />
 		</v-notice>
 
 		<div class="table">
@@ -115,14 +115,19 @@ export default defineComponent({
 
 		const { resetActive, resetSystemPermissions, resetting, resetError } = useReset();
 
-		// Roles created before GHSA-475w-4rwx-54gv was fixed can choose the role of their shares
-		const shareRoleWritable = computed(() =>
-			permissions.value.some(
-				(permission) =>
-					permission.collection === 'directus_shares' &&
-					['create', 'update'].includes(permission.action) &&
-					(permission.fields?.includes('*') || permission.fields?.includes('role'))
-			)
+		// Roles created before GHSA-475w-4rwx-54gv and GHSA-7h45-q5jx-7r87 were fixed can write the fields the access to
+		// their shares depends on
+		const sharePermissionsUnsafe = computed(() =>
+			permissions.value.some((permission) => {
+				if (permission.collection !== 'directus_shares') return false;
+
+				const unsafeFields: Record<string, string[]> = {
+					create: ['*', 'role'],
+					update: ['*', 'role', 'user_created', 'collection', 'item'],
+				};
+
+				return (unsafeFields[permission.action] ?? []).some((field) => permission.fields?.includes(field));
+			})
 		);
 
 		fetchPermissions();
@@ -146,7 +151,7 @@ export default defineComponent({
 			resetting,
 			resetError,
 			appMinimalPermissions,
-			shareRoleWritable,
+			sharePermissionsUnsafe,
 		};
 
 		function usePermissions() {
@@ -255,7 +260,7 @@ export default defineComponent({
 	}
 }
 
-.share-role-warning {
+.share-permissions-warning {
 	max-width: 792px;
 	margin-bottom: 12px;
 }
