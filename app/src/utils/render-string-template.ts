@@ -1,9 +1,8 @@
-import { useAliasFields } from '@/composables/use-alias-fields';
 import { useFieldsStore } from '@/stores/fields';
 import { Field } from '@wbce-d9/types';
 import { get, getFieldsFromTemplate } from '@wbce-d9/utils';
 import { render, renderFn } from 'micromustache';
-import { computed, ComputedRef, Ref, ref, unref } from 'vue';
+import { computed, ComputedRef, Ref, unref } from 'vue';
 import { set } from 'lodash';
 import { useExtension } from '@/composables/use-extension';
 
@@ -67,15 +66,10 @@ export function renderDisplayStringTemplate(
 		set(fieldsUsed, key, fieldsStore.getField(collection, key));
 	}
 
-	const { aliasFields } = useAliasFields(ref(fields));
-
 	const parsedItem: Record<string, any> = {};
 
 	for (const key of fields) {
-		const value =
-			!aliasFields.value?.[key] || get(item, key) !== undefined
-				? get(item, key)
-				: get(item, aliasFields.value[key].fullAlias);
+		const value = get(item, key);
 
 		const display = useExtension(
 			'display',
