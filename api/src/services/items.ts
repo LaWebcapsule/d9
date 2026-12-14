@@ -674,12 +674,6 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		// conflict, not a permission error
 		let payloadWithPresets = onlyIf ? payloadAfterHooks : await authorize(this.knex, keys);
 
-		// Errors found before the mutation (eg. a unique email) may only be reported to users who are allowed to
-		// make it, otherwise they would tell what exists
-		if (opts.preMutationException && !onlyIf) {
-			throw opts.preMutationException;
-		}
-
 		const transaction = this.knex.transaction(async (trx) => {
 			const payloadService = new PayloadService(this.collection, {
 				accountability: this.accountability,
@@ -707,9 +701,11 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				}
 
 				payloadWithPresets = await authorize(trx, keys);
-
-				if (opts.preMutationException) throw opts.preMutationException;
 			}
+
+			// Errors found before the mutation (eg. a unique email) may only be reported to users who are allowed to
+			// make it, otherwise they would tell what exists
+			if (opts.preMutationException) throw opts.preMutationException;
 
 			const {
 				payload: payloadWithM2O,
