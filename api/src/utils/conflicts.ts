@@ -129,8 +129,11 @@ type DetectConflictsOptions = {
 	schema: SchemaOverview;
 	accountability: Accountability | null;
 	collection: string;
-	/** The items to check, with the conditions for each of them */
-	items: ItemConditions[];
+	/**
+	 * The items to check, with the conditions for each of them. A `null` key is an item that doesn't exist, eg. a
+	 * singleton, reported as unavailable.
+	 */
+	items: { key: PrimaryKey | null; onlyIf: OnlyIf }[];
 	action: 'update' | 'delete';
 	emitEvents?: boolean | undefined;
 };
@@ -158,8 +161,9 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 
 	// A separate read after locking could return the values of an older snapshot (MySQL / MariaDB with
 	// REPEATABLE READ), when the transaction already read something before, as is the case for nested items
+	// Read even without any key, so the permissions are checked whether the item exists or not
 	const rows = await itemsService.readMany(
-		items.map((item) => item.key),
+		items.map((item) => item.key).filter((key): key is PrimaryKey => key !== null),
 		// Oracle applies a limit by wrapping the query, which then can't lock rows anymore
 		{ fields: fields.length > 0 ? fields : [primaryKeyField], limit: -1 },
 		// The primary key isn't requested, but needed to tell the rows apart
@@ -178,7 +182,7 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 	const conflicts: Conflict[] = [];
 
 	for (const { key, onlyIf } of items) {
-		const row = rows.find((row) => isSameKey(row[primaryKeyField], key));
+		const row = key === null ? undefined : rows.find((row) => isSameKey(row[primaryKeyField], key));
 
 		if (!row) {
 			conflicts.push({ collection, key, action, type: 'unavailable' });

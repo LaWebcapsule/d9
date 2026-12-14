@@ -825,12 +825,48 @@ describe('edit conflicts', () => {
 				permission('articles', 'update'),
 			]);
 
+			const updateOne = vi.spyOn(reader, 'updateOne');
+
 			const error = await conflictOf(reader.upsertSingleton({ title: 'Mine', $__meta: { onlyIf: {} } }));
 
 			// Neither whether it exists nor its primary key
 			expect(error.extensions['conflicts']).toEqual([
 				{ collection: 'articles', key: null, action: 'update', type: 'unavailable' },
 			]);
+
+			// Found with the user's permissions, so the primary key never reaches the update
+			expect(updateOne).not.toHaveBeenCalled();
+			expect((await db('articles').first()).title).toBe('Hidden');
+		});
+
+		it('reports the primary key of a singleton the user can read that has changed', async () => {
+			await db('articles').insert({ id: 3, title: 'Current', status: 'published' });
+
+			const reader = editorService([
+				permission('articles', 'read', ['*'], { status: { _eq: 'published' } }),
+				permission('articles', 'update'),
+			]);
+
+			const error = await conflictOf(
+				reader.upsertSingleton({ title: 'Mine', $__meta: { onlyIf: { title: { _eq: 'Previous' } } } })
+			);
+
+			expect(error.extensions['conflicts']).toEqual([
+				{ collection: 'articles', key: 3, action: 'update', type: 'changed', field: 'title', current: 'Current' },
+			]);
+		});
+
+		it('updates a singleton the user can read when the conditions are met', async () => {
+			await db('articles').insert({ id: 3, title: 'Current', status: 'published' });
+
+			const reader = editorService([
+				permission('articles', 'read', ['*'], { status: { _eq: 'published' } }),
+				permission('articles', 'update'),
+			]);
+
+			await reader.upsertSingleton({ title: 'Mine', $__meta: { onlyIf: { title: { _eq: 'Current' } } } });
+
+			expect((await db('articles').first()).title).toBe('Mine');
 		});
 
 		it('creates a singleton that does not exist without conditions', async () => {

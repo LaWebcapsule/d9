@@ -19,12 +19,11 @@ import type {
 	MutationOptions,
 	PrimaryKey,
 } from '../types/index.js';
-import type { Conflict, ItemConditions } from '../utils/conflicts.js';
+import type { ItemConditions } from '../utils/conflicts.js';
 import {
 	META_KEY,
 	detectConflicts,
 	extractOnlyIf,
-	validateConditionFields,
 	withConflictsFirst,
 	withoutUnavailable,
 } from '../utils/conflicts.js';
@@ -1149,33 +1148,31 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 
 		const record = await this.knex.select(primaryKeyField).from(this.collection).limit(1).first();
 
-		if (record) {
-			try {
-				return await this.updateOne(record[primaryKeyField], data, opts);
-			} catch (error) {
-				if (!(error instanceof ConflictException)) throw error;
+		const { onlyIf } = extractOnlyIf(data);
 
-				// A singleton the user can't read is reported like one that is gone, without its primary key
-				const conflicts = (error.extensions['conflicts'] as Conflict[]).map((conflict) =>
-					conflict.type === 'unavailable' &&
-					conflict.collection === this.collection &&
-					String(conflict.key) === String(record[primaryKeyField])
-						? { ...conflict, key: null }
-						: conflict
+		// The client doesn't know the primary key: a singleton the user can't read is reported like one that is gone,
+		// and one that is gone isn't created again with only the changes
+		if (onlyIf) {
+			const conflicts = await detectConflicts({
+				knex: this.knex,
+				schema: this.schema,
+				accountability: this.accountability,
+				collection: this.collection,
+				items: [{ key: record?.[primaryKeyField] ?? null, onlyIf }],
+				action: 'update',
+				...(opts?.emitEvents !== undefined && { emitEvents: opts.emitEvents }),
+			});
+
+			if (conflicts.length > 0) {
+				// Only the singletons the user can't read hide their key: a changed one was read with their permissions
+				throw new ConflictException(
+					conflicts.map((conflict) => (conflict.type === 'unavailable' ? { ...conflict, key: null } : conflict))
 				);
-
-				throw new ConflictException(conflicts);
 			}
 		}
 
-		const { onlyIf } = extractOnlyIf(data);
-
-		// The item the conditions are based on is gone, a new one would only contain the changes
-		if (onlyIf) {
-			// Same checks as for an existing item, so the response doesn't tell whether the singleton exists
-			validateConditionFields(this.schema, this.accountability, this.collection, Object.keys(onlyIf));
-
-			throw new ConflictException([{ collection: this.collection, key: null, action: 'update', type: 'unavailable' }]);
+		if (record) {
+			return await this.updateOne(record[primaryKeyField], data, opts);
 		}
 
 		return await this.createOne(data, opts);
