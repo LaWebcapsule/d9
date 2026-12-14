@@ -496,7 +496,8 @@ export class PayloadService {
 				});
 			}
 
-			// An item that is gone is reported, the parent can't point to it
+			// The item is gone and its conflict is already recorded. Leave the field out instead of failing on it, so
+			// the save goes on and the 409 lists every conflict, not only this one
 			if (isUnavailable(opts?.conflicts, relatedCollection, relatedPrimaryKey)) {
 				delete payload[relation.field];
 				continue;
@@ -586,7 +587,8 @@ export class PayloadService {
 				});
 			}
 
-			// An item that is gone is reported, the parent can't point to it
+			// The item is gone and its conflict is already recorded. Leave the field out instead of failing on it, so
+			// the save goes on and the 409 lists every conflict, not only this one
 			if (isUnavailable(opts?.conflicts, relation.related_collection, relatedPrimaryKey)) {
 				delete payload[relation.field];
 				continue;
