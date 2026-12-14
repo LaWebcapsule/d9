@@ -1,5 +1,26 @@
 # @wbce-d9/api
 
+## 12.9.5
+
+### Patch Changes
+
+- [#558](https://github.com/LaWebcapsule/d9/pull/558)
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a) - security: bump
+  @aws-sdk/client-sesv2, @aws-sdk/client-s3 and @aws-sdk/lib-storage to 3.1189.0, which no longer depend on
+  fast-xml-parser (GHSA-7cfw-w2rf-f3jc / CVE-2026-141469, GHSA-474x-hrwr-fgx4 / CVE-2026-126066)
+
+- [#555](https://github.com/LaWebcapsule/d9/pull/555)
+  [`c98ea84`](https://github.com/LaWebcapsule/d9/commit/c98ea84b9e52c4e74de8ba49c36e2927418218a1) - Added
+  `AUTH_<PROVIDER>_DEFAULT_REDIRECT_URL` (OpenID and OAuth2): URL to redirect to when `/auth/login/<provider>/callback`
+  can't retrieve the login redirect set by `/auth/login/<provider>`. Without it, d9 redirects to `/admin/login`, as
+  OpenID already did (OAuth2 used to return a 401 error).
+- Updated dependencies [[`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a),
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a),
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a),
+  [`d5dfa2f`](https://github.com/LaWebcapsule/d9/commit/d5dfa2f6588483d0de5caa530de87cf4cf6166d7)]:
+  - @wbce-d9/storage-driver-s3@10.0.9
+  - @wbce-d9/app@11.5.2
+
 ## 12.9.4
 
 ### Patch Changes
