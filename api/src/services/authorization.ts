@@ -678,13 +678,13 @@ export class AuthorizationService {
 							const childPrimaryKeyField = this.schema.collections[relation.collection]!.primary;
 							const getKey = (f: any) => (f !== null && typeof f === 'object' ? f[childPrimaryKeyField] : f);
 
-							const updatedItemsIds: Array<string | number> = field.update.map(getKey);
-							const deletedItemsIds: Array<string | number> = field.delete.map(getKey);
+							// Keys arrive as strings or numbers depending on the client: compare them as strings
+							const alteredItemsIds = new Set<string>(
+								[...field.update, ...field.delete].map((f: any) => String(getKey(f)))
+							);
 
 							const twoTimesCountedItems = (originalItem[fieldKey] as Array<string | number>).reduce(
-								(n: number, item) => {
-									return n + Number(updatedItemsIds.includes(item) || deletedItemsIds.includes(item));
-								},
+								(n: number, item) => n + Number(alteredItemsIds.has(String(getKey(item)))),
 								0
 							);
 
