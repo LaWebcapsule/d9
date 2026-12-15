@@ -19,7 +19,11 @@ export async function saveAsCSV(collection: string, fields: string[], items: Ite
 		fieldsUsed[key] = fieldsStore.getField(collection, key);
 	}
 
-	const { aliasFields } = useAliasFields(ref(fields));
+	const { aliasedFields } = useAliasFields(ref(fields), ref(collection));
+
+	const aliasedFieldsByKey = Object.fromEntries(
+		Object.values(aliasedFields.value).map((aliasedField) => [aliasedField.key, aliasedField])
+	);
 
 	const parsedItems = [];
 
@@ -43,10 +47,13 @@ export async function saveAsCSV(collection: string, fields: string[], items: Ite
 				name = fieldsUsed[key]?.name ?? key;
 			}
 
+			// Layouts that query with aliases return relational values under the alias, not the field key
+			const aliasedField = aliasedFieldsByKey[key];
+
 			const value =
-				!aliasFields.value?.[key] || item[key] !== undefined
-					? get(item, key)
-					: get(item, aliasFields.value[key].fullAlias);
+				aliasedField && Object.hasOwn(item, aliasedField.fieldAlias)
+					? get(item, [aliasedField.fieldAlias, ...keyParts.slice(1)].join('.'))
+					: get(item, key);
 
 			const display = useExtension(
 				'display',
