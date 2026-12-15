@@ -4,6 +4,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SYSTEM_ASSET_ALLOW_LIST } from '../constants.js';
 import { ForbiddenException } from '../exceptions/forbidden.js';
+import { RangeNotSatisfiableException } from '../exceptions/range-not-satisfiable.js';
 import router from './assets.js';
 
 vi.mock('../env.js', () => {
@@ -18,17 +19,17 @@ vi.mock('../database/index.js', () => {
 
 vi.mock('../services/payload.js', () => ({ PayloadService: vi.fn() }));
 
-const { getAsset, getAssetInfo, getStream } = vi.hoisted(() => ({
-	getAsset: vi.fn(),
+const { getAssetInfo, getStream, checkRange } = vi.hoisted(() => ({
 	getAssetInfo: vi.fn(),
 	getStream: vi.fn(),
+	checkRange: vi.fn(),
 }));
 
 vi.mock('../services/assets.js', () => ({
 	AssetsService: class {
-		getAsset = getAsset;
 		getAssetInfo = getAssetInfo;
 		getStream = getStream;
+		checkRange = checkRange;
 	},
 }));
 
@@ -75,13 +76,6 @@ const app = express()
 beforeEach(() => {
 	vi.clearAllMocks();
 
-	getAsset.mockImplementation(async () => ({
-		stream: Readable.from(['content']),
-		file,
-		filename: file.filename_disk,
-		stat: { size: 7, modified: storedOn },
-	}));
-
 	getAssetInfo.mockResolvedValue({ file, filename: file.filename_disk, stat: { size: 7, modified: storedOn } });
 	getStream.mockImplementation(async () => Readable.from(['content']));
 });
@@ -103,8 +97,8 @@ describe('GET /assets/:id', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.headers['etag']).toMatch(/^W\/"[0-9a-f]+"$/);
 		expect(response.headers['last-modified']).toBe('Thu, 01 Jan 2026 00:00:00 GMT');
-		expect(getAsset).toHaveBeenCalledWith(FILE_ID, {}, undefined);
-		expect(getAssetInfo).not.toHaveBeenCalled();
+		expect(getAssetInfo).toHaveBeenCalledWith(FILE_ID, {});
+		expect(getStream).toHaveBeenCalledWith(file, file.filename_disk, undefined);
 	});
 
 	it('answers a matching If-None-Match with a 304 without opening the asset stream', async () => {
@@ -116,7 +110,6 @@ describe('GET /assets/:id', () => {
 		expect(response.headers['etag']).toBe(etag);
 		expect(response.headers['cache-control']).toBe('public, max-age=2592000');
 		expect(getAssetInfo).toHaveBeenCalledOnce();
-		expect(getAsset).not.toHaveBeenCalled();
 		expect(getStream).not.toHaveBeenCalled();
 	});
 
@@ -124,26 +117,26 @@ describe('GET /assets/:id', () => {
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', '');
 
 		expect(response.statusCode).toBe(200);
-		expect(getAsset).toHaveBeenCalledOnce();
-		expect(getAssetInfo).not.toHaveBeenCalled();
+		expect(getAssetInfo).toHaveBeenCalledOnce();
+		expect(getStream).toHaveBeenCalledOnce();
 	});
 
 	it('sends the content for an If-Modified-Since alone, which a replacement within the same second would match', async () => {
 		const { lastModified } = await getValidators();
 		const replaced = { ...file, modified_on: '2026-01-01T00:00:00.500Z', filesize: 8 };
 
-		getAsset.mockImplementation(async () => ({
-			stream: Readable.from(['replaced']),
+		getAssetInfo.mockResolvedValue({
 			file: replaced,
 			filename: file.filename_disk,
 			stat: { size: 8, modified: storedOn },
-		}));
+		});
+
+		getStream.mockImplementation(async () => Readable.from(['replaced']));
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-Modified-Since', lastModified);
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.toString()).toBe('replaced');
-		expect(getAssetInfo).not.toHaveBeenCalled();
 	});
 
 	it('ignores If-Modified-Since when If-None-Match matches', async () => {
@@ -155,7 +148,7 @@ describe('GET /assets/:id', () => {
 			.set('If-Modified-Since', 'Thu, 01 Jan 2025 00:00:00 GMT');
 
 		expect(response.statusCode).toBe(304);
-		expect(getAsset).not.toHaveBeenCalled();
+		expect(getStream).not.toHaveBeenCalled();
 	});
 
 	it('matches an If-None-Match list with a weak comparison', async () => {
@@ -186,7 +179,7 @@ describe('GET /assets/:id', () => {
 		const response = await request(app).head(`/assets/${FILE_ID}`).set('If-None-Match', etag);
 
 		expect(response.statusCode).toBe(304);
-		expect(getAsset).not.toHaveBeenCalled();
+		expect(getStream).not.toHaveBeenCalled();
 	});
 
 	it('answers a matching If-None-Match with a 304 whatever the Range', async () => {
@@ -195,17 +188,19 @@ describe('GET /assets/:id', () => {
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag).set('Range', 'bytes=500-');
 
 		expect(response.statusCode).toBe(304);
-		expect(getAssetInfo).toHaveBeenCalledWith(FILE_ID, {});
+		expect(checkRange).not.toHaveBeenCalled();
 		expect(getStream).not.toHaveBeenCalled();
 	});
 
 	it('opens the stream with the Range for a stale If-None-Match', async () => {
-		// Like checkRange, which normalizes the range in place
-		getStream.mockImplementation(async (_file, _filename, _size, range) => {
+		// Like the real checkRange, which normalizes the range in place
+		checkRange.mockImplementation((range, size) => {
 			expect(range).toEqual({ end: 5 });
+			expect(size).toBe(7);
 			Object.assign(range, { start: 2, end: 6 });
-			return Readable.from(['ntent']);
 		});
+
+		getStream.mockImplementation(async () => Readable.from(['ntent']));
 
 		const response = await request(app)
 			.get(`/assets/${FILE_ID}`)
@@ -214,16 +209,34 @@ describe('GET /assets/:id', () => {
 
 		expect(response.statusCode).toBe(206);
 		expect(response.headers['content-range']).toBe('bytes 2-6/7');
-		expect(getAssetInfo).toHaveBeenCalledWith(FILE_ID, {});
-		expect(getStream).toHaveBeenCalledOnce();
+		expect(getStream).toHaveBeenCalledWith(file, file.filename_disk, { start: 2, end: 6 });
 	});
 
-	it('ignores the Range of a HEAD', async () => {
-		const response = await request(app).head(`/assets/${FILE_ID}`).set('Range', 'bytes=0-3');
+	it('answers a HEAD with a Range with the headers of the matching GET, without opening the stream', async () => {
+		// Like the real checkRange, which normalizes the range in place
+		checkRange.mockImplementation((range, size) => {
+			expect(range).toEqual({ end: 5 });
+			expect(size).toBe(7);
+			Object.assign(range, { start: 2, end: 6 });
+		});
 
-		expect(response.statusCode).toBe(200);
-		expect(response.headers['content-range']).toBeUndefined();
-		expect(response.headers['content-length']).toBe('7');
+		const response = await request(app).head(`/assets/${FILE_ID}`).set('Range', 'bytes=-5');
+
+		expect(response.statusCode).toBe(206);
+		expect(response.headers['content-range']).toBe('bytes 2-6/7');
+		expect(response.headers['content-length']).toBe('5');
+		expect(getStream).not.toHaveBeenCalled();
+	});
+
+	it('answers a HEAD with an unsatisfiable Range with a 416', async () => {
+		checkRange.mockImplementation((range) => {
+			throw new RangeNotSatisfiableException(range);
+		});
+
+		const response = await request(app).head(`/assets/${FILE_ID}`).set('Range', 'bytes=500-');
+
+		expect(response.statusCode).toBe(416);
+		expect(getStream).not.toHaveBeenCalled();
 	});
 
 	it('sends the content with a new ETag when the file is replaced', async () => {
@@ -291,8 +304,7 @@ describe('GET /assets/:id', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body.toString()).toBe('content');
 		expect(getAssetInfo).toHaveBeenCalledOnce();
-		expect(getStream).toHaveBeenCalledWith(file, file.filename_disk, 7, undefined);
-		expect(getAsset).not.toHaveBeenCalled();
+		expect(getStream).toHaveBeenCalledWith(file, file.filename_disk, undefined);
 	});
 
 	it('leaves the shared system presets untouched', async () => {
@@ -310,7 +322,7 @@ describe('GET /assets/:id', () => {
 
 		const response = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('Accept', 'image/jpeg');
 
-		expect(getAsset).toHaveBeenLastCalledWith(FILE_ID, expect.objectContaining({ format: 'jpg' }), undefined);
+		expect(getAssetInfo).toHaveBeenLastCalledWith(FILE_ID, expect.objectContaining({ format: 'jpg' }));
 		expect(response.headers['vary']).toContain('Accept');
 	});
 
@@ -325,7 +337,7 @@ describe('GET /assets/:id', () => {
 			.set('If-Modified-Since', 'Thu, 01 Jan 2026 00:00:00 GMT');
 
 		expect(response.statusCode).toBe(304);
-		expect(getAsset).not.toHaveBeenCalled();
+		expect(getStream).not.toHaveBeenCalled();
 	});
 
 	it('does not send Last-Modified for a preset, which can change under the same key', async () => {

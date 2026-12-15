@@ -158,23 +158,19 @@ describe('AssetsService.getAsset with trim', () => {
 	});
 });
 
-describe('AssetsService.getStream', () => {
+describe('AssetsService.getAsset with a range', () => {
 	it('reads the tail of the file for a suffix range', async () => {
-		await service.getStream(file as any, file.filename_disk, 100, { end: 40 });
+		await service.getAsset(FILE_ID, {}, { end: 40 });
 
 		expect(storage.read).toHaveBeenCalledWith('original.png', { start: 60, end: 99 });
 	});
 
 	it('rejects a range past the end of the file before reading it', async () => {
-		await expect(service.getStream(file as any, file.filename_disk, 100, { start: 100 })).rejects.toThrow(
-			RangeNotSatisfiableException
-		);
+		await expect(service.getAsset(FILE_ID, {}, { start: 100 })).rejects.toThrow(RangeNotSatisfiableException);
 
 		expect(storage.read).not.toHaveBeenCalled();
 	});
-});
 
-describe('AssetsService.getAsset with a range', () => {
 	it('reads the whole source to generate a transformation', async () => {
 		storage.exists.mockImplementation(async (filename: string) => filename === 'original.png');
 

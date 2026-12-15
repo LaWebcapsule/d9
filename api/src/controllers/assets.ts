@@ -5,6 +5,7 @@ import { Router } from 'express';
 import fresh from 'fresh';
 import helmet from 'helmet';
 import { merge, pick } from 'lodash-es';
+import type { Readable } from 'node:stream';
 import hash from 'object-hash';
 import { ASSET_TRANSFORM_QUERY_KEYS, SYSTEM_ASSET_ALLOW_LIST } from '../constants.js';
 import getDatabase from '../database/index.js';
@@ -160,8 +161,7 @@ router.get(
 
 		let range: Range | undefined = undefined;
 
-		// GET is the only method range requests are defined for (RFC 9110 14.2)
-		if (req.headers.range && !isHead) {
+		if (req.headers.range) {
 			const rangeParts = /bytes=([0-9]*)-([0-9]*)/.exec(req.headers.range);
 
 			if (rangeParts && rangeParts.length > 1) {
@@ -182,11 +182,7 @@ router.get(
 		// Last-Modified only has a one-second resolution, so a replacement within that second would match it
 		const isConditional = Boolean(req.headers['if-none-match']);
 
-		// Range is evaluated after the preconditions (RFC 9110 14.2), when the stream is opened
-		const asset =
-			isHead || isConditional
-				? await service.getAssetInfo(id, transformation)
-				: await service.getAsset(id, transformation, range);
+		const asset = await service.getAssetInfo(id, transformation);
 
 		// Identifies the stored object served: the filename carries the resolved transformations
 		const etag = `W/"${hash({
@@ -245,11 +241,12 @@ router.get(
 			return res.status(304).end();
 		}
 
-		let stream = asset.stream;
+		// Range is evaluated after the preconditions (RFC 9110 14.2), and like S3, a HEAD gets the headers of the GET
+		if (range) service.checkRange(range, asset.stat.size);
 
-		if (!isHead && !stream) {
-			stream = await service.getStream(asset.file, asset.filename, asset.stat.size, range);
-		}
+		let stream: Readable | undefined;
+
+		if (!isHead) stream = await service.getStream(asset.file, asset.filename, range);
 
 		setCacheHeaders();
 

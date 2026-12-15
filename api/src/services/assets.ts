@@ -40,15 +40,12 @@ export class AssetsService {
 	): Promise<{ stream: Readable; file: any; filename: string; stat: Stat }> {
 		const assetInfo = await this.getAssetInfo(id, transformation);
 
-		return {
-			...assetInfo,
-			stream: await this.getStream(assetInfo.file, assetInfo.filename, assetInfo.stat.size, range),
-		};
+		if (range) this.checkRange(range, assetInfo.stat.size);
+
+		return { ...assetInfo, stream: await this.getStream(assetInfo.file, assetInfo.filename, range) };
 	}
 
-	async getStream(file: File, filename: string, filesize: number, range?: Range): Promise<Readable> {
-		if (range) this.checkRange(range, filesize);
-
+	async getStream(file: File, filename: string, range?: Range): Promise<Readable> {
 		const storage = await getStorage();
 		return storage.location(file.storage).read(filename, range);
 	}
@@ -193,7 +190,7 @@ export class AssetsService {
 		}
 	}
 
-	private checkRange(range: Range, size: number) {
+	checkRange(range: Range, size: number) {
 		const missingRangeLimits = range.start === undefined && range.end === undefined;
 		const endBeforeStart = range.start !== undefined && range.end !== undefined && range.end <= range.start;
 		const startOverflow = range.start !== undefined && range.start >= size;
