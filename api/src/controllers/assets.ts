@@ -95,7 +95,11 @@ router.get(
 		];
 
 		// For use in the next request handler
-		res.locals['shortcuts'] = [...SYSTEM_ASSET_ALLOW_LIST, ...(assetSettings.storage_asset_presets || [])];
+		res.locals['shortcuts'] = [
+			...structuredClone(SYSTEM_ASSET_ALLOW_LIST),
+			...(assetSettings.storage_asset_presets || []),
+		];
+
 		res.locals['transformation'] = transformation;
 
 		if (
@@ -131,12 +135,9 @@ router.get(
 
 		const vary = ['Origin', 'Cache-Control'];
 
-		// The system presets are shared across requests, and the transformation is altered below
 		const transformation: TransformationParams = res.locals['transformation'].key
-			? structuredClone(
-					(res.locals['shortcuts'] as TransformationParams[]).find(
-						(transformation) => transformation['key'] === res.locals['transformation'].key
-					)
+			? (res.locals['shortcuts'] as TransformationParams[]).find(
+					(transformation) => transformation['key'] === res.locals['transformation'].key
 			  )
 			: res.locals['transformation'];
 
@@ -155,9 +156,12 @@ router.get(
 			vary.push('Accept');
 		}
 
+		const isHead = req.method.toLowerCase() === 'head';
+
 		let range: Range | undefined = undefined;
 
-		if (req.headers.range) {
+		// GET is the only method range requests are defined for (RFC 9110 14.2)
+		if (req.headers.range && !isHead) {
 			const rangeParts = /bytes=([0-9]*)-([0-9]*)/.exec(req.headers.range);
 
 			if (rangeParts && rangeParts.length > 1) {
@@ -175,47 +179,24 @@ router.get(
 			}
 		}
 
-		const isHead = req.method.toLowerCase() === 'head';
-
 		// Last-Modified only has a one-second resolution, so a replacement within that second would match it
-		const isConditional = req.headers['if-none-match'] !== undefined;
+		const isConditional = Boolean(req.headers['if-none-match']);
 
-		// Taken before the transformation is resolved, as resolving alters it
-		const transformationKey = hash(transformation);
+		// Range is evaluated after the preconditions (RFC 9110 14.2), when the stream is opened
+		const asset =
+			isHead || isConditional
+				? await service.getAssetInfo(id, transformation)
+				: await service.getAsset(id, transformation, range);
 
-		let asset;
-
-		if (isHead) {
-			asset = await service.getAssetInfo(id, transformation, range);
-		} else if (isConditional) {
-			// Resolving appends to the transforms, and the body lookup below resolves it again
-			asset = await service.getAssetInfo(id, structuredClone(transformation));
-		} else {
-			asset = await service.getAsset(id, transformation, range);
-		}
-
-		const setValidators = (
-			modifiedOn: Date | string | number,
-			filesize: number,
-			type: string | null,
-			storedOn: Date
-		) => {
-			// The type selects the policy a 304 sends, so it must not be applied to a body of another type.
-			// The row is updated before a replacement is written, so it doesn't identify the stored object on its own.
-			res.setHeader(
-				'ETag',
-				`W/"${hash({ id, modified_on: modifiedOn, filesize, type, stored_on: storedOn, transformationKey })}"`
-			);
-
-			// A preset can be edited under the same key, which only the ETag accounts for
-			if (res.locals['transformation'].key) return;
-
-			const lastModified = new Date(modifiedOn);
-
-			if (!Number.isNaN(lastModified.getTime())) {
-				res.setHeader('Last-Modified', lastModified.toUTCString());
-			}
-		};
+		// Identifies the stored object served: the filename carries the resolved transformations
+		const etag = `W/"${hash({
+			id,
+			modified_on: asset.file.modified_on,
+			filesize: asset.file.filesize,
+			type: asset.file.type,
+			stored_on: asset.stat.modified,
+			filename: asset.filename,
+		})}"`;
 
 		// Caches update the stored headers from a 304, so it must not carry the application-wide policy
 		const setContentSecurityPolicy = (type: string | null) => {
@@ -238,34 +219,41 @@ router.get(
 			});
 		};
 
-		setValidators(asset.file.modified_on, asset.file.filesize, asset.file.type, asset.stat.modified);
-
-		const cacheControl = getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true);
-
 		// If-Modified-Since is ignored when If-None-Match is present (RFC 9110 13.1.3), which req.fresh doesn't do
 		const isFresh =
 			isConditional &&
-			fresh(
-				{ 'if-none-match': req.headers['if-none-match'], 'cache-control': req.headers['cache-control'] },
-				{ etag: res.getHeader('ETag') }
-			);
+			fresh({ 'if-none-match': req.headers['if-none-match'], 'cache-control': req.headers['cache-control'] }, { etag });
+
+		const setCacheHeaders = () => {
+			res.setHeader('Cache-Control', getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true));
+			res.setHeader('Vary', vary.join(', '));
+			res.setHeader('ETag', etag);
+
+			// A preset can be edited under the same key, which only the ETag accounts for
+			if (res.locals['transformation'].key) return;
+
+			const lastModified = new Date(asset.file.modified_on);
+
+			if (!Number.isNaN(lastModified.getTime())) {
+				res.setHeader('Last-Modified', lastModified.toUTCString());
+			}
+		};
 
 		if (isFresh) {
+			setCacheHeaders();
 			setContentSecurityPolicy(asset.file.type);
-			res.setHeader('Cache-Control', cacheControl);
-			res.setHeader('Vary', vary.join(', '));
 			return res.status(304).end();
 		}
 
-		if (!isHead && !asset.stream) {
-			// The file may have been replaced since the revalidation lookup
-			res.removeHeader('ETag');
-			res.removeHeader('Last-Modified');
-			asset = await service.getAsset(id, transformation, range);
-			setValidators(asset.file.modified_on, asset.file.filesize, asset.file.type, asset.stat.modified);
+		let stream = asset.stream;
+
+		if (!isHead && !stream) {
+			stream = await service.getStream(asset.file, asset.filename, asset.stat.size, range);
 		}
 
-		const { stream, file, stat } = asset;
+		setCacheHeaders();
+
+		const { file, stat } = asset;
 
 		const filename = req.params['filename'] ?? file.filename_download;
 		res.attachment(filename);
@@ -274,9 +262,6 @@ router.get(
 		res.setHeader('Accept-Ranges', 'bytes');
 
 		setContentSecurityPolicy(file.type);
-
-		res.setHeader('Cache-Control', cacheControl);
-		res.setHeader('Vary', vary.join(', '));
 
 		if (range) {
 			res.setHeader('Content-Range', `bytes ${range.start}-${range.end || stat.size - 1}/${stat.size}`);

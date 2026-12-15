@@ -1,4 +1,4 @@
-import type { Range, Stat, StorageManager } from '@wbce-d9/storage';
+import type { Range, Stat } from '@wbce-d9/storage';
 import type { Accountability } from '@wbce-d9/types';
 import type { Knex } from 'knex';
 import { clamp } from 'lodash-es';
@@ -37,34 +37,28 @@ export class AssetsService {
 		id: string,
 		transformation: TransformationParams,
 		range?: Range
-	): Promise<{ stream: Readable; file: any; stat: Stat }> {
-		const storage = await getStorage();
-		const { file, filename, stat } = await this.resolveAsset(storage, id, transformation, range);
+	): Promise<{ stream: Readable; file: any; filename: string; stat: Stat }> {
+		const assetInfo = await this.getAssetInfo(id, transformation);
 
 		return {
-			stream: await storage.location(file.storage).read(filename, range),
-			file,
-			stat,
+			...assetInfo,
+			stream: await this.getStream(assetInfo.file, assetInfo.filename, assetInfo.stat.size, range),
 		};
+	}
+
+	async getStream(file: File, filename: string, filesize: number, range?: Range): Promise<Readable> {
+		if (range) this.checkRange(range, filesize);
+
+		const storage = await getStorage();
+		return storage.location(file.storage).read(filename, range);
 	}
 
 	async getAssetInfo(
 		id: string,
-		transformation: TransformationParams,
-		range?: Range
-	): Promise<{ file: any; stat: Stat; stream?: never }> {
+		transformation: TransformationParams
+	): Promise<{ file: any; filename: string; stat: Stat; stream?: never }> {
 		const storage = await getStorage();
-		const { file, stat } = await this.resolveAsset(storage, id, transformation, range);
 
-		return { file, stat };
-	}
-
-	private async resolveAsset(
-		storage: StorageManager,
-		id: string,
-		transformation: TransformationParams,
-		range?: Range
-	): Promise<{ file: any; filename: string; stat: Stat }> {
 		const publicSettings = await this.knex
 			.select('project_logo', 'public_background', 'public_foreground')
 			.from('directus_settings')
@@ -92,44 +86,6 @@ export class AssetsService {
 		const exists = await storage.location(file.storage).exists(file.filename_disk);
 
 		if (!exists) throw new ForbiddenException();
-
-		if (range) {
-			const missingRangeLimits = range.start === undefined && range.end === undefined;
-			const endBeforeStart = range.start !== undefined && range.end !== undefined && range.end <= range.start;
-			const startOverflow = range.start !== undefined && range.start >= file.filesize;
-			const endUnderflow = range.end !== undefined && range.end <= 0;
-
-			if (missingRangeLimits || endBeforeStart || startOverflow || endUnderflow) {
-				throw new RangeNotSatisfiableException(range);
-			}
-
-			const lastByte = file.filesize - 1;
-
-			if (range.end) {
-				if (range.start === undefined) {
-					// fetch chunk from tail
-					range.start = file.filesize - range.end;
-					range.end = lastByte;
-				}
-
-				if (range.end >= file.filesize) {
-					// fetch entire file
-					range.end = lastByte;
-				}
-			}
-
-			if (range.start) {
-				if (range.end === undefined) {
-					// fetch entire file
-					range.end = lastByte;
-				}
-
-				if (range.start < 0) {
-					// fetch file from head
-					range.start = 0;
-				}
-			}
-		}
 
 		const type = file.type;
 		const transforms = TransformationUtils.resolvePreset(transformation, file);
@@ -210,7 +166,7 @@ export class AssetsService {
 			sharpTransforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
 
 			// Sharp validates synchronously: only open the stream once the request is known to be valid
-			const readStream = await storage.location(file.storage).read(file.filename_disk, range);
+			const readStream = await storage.location(file.storage).read(file.filename_disk);
 
 			readStream.on('error', (e: Error) => {
 				logger.error(e, `Couldn't transform file ${file.id}`);
@@ -234,6 +190,44 @@ export class AssetsService {
 			const stat = await storage.location(file.storage).stat(file.filename_disk);
 
 			return { filename: file.filename_disk, file, stat };
+		}
+	}
+
+	private checkRange(range: Range, size: number) {
+		const missingRangeLimits = range.start === undefined && range.end === undefined;
+		const endBeforeStart = range.start !== undefined && range.end !== undefined && range.end <= range.start;
+		const startOverflow = range.start !== undefined && range.start >= size;
+		const endUnderflow = range.end !== undefined && range.end <= 0;
+
+		if (missingRangeLimits || endBeforeStart || startOverflow || endUnderflow) {
+			throw new RangeNotSatisfiableException(range);
+		}
+
+		const lastByte = size - 1;
+
+		if (range.end) {
+			if (range.start === undefined) {
+				// fetch chunk from tail
+				range.start = size - range.end;
+				range.end = lastByte;
+			}
+
+			if (range.end >= size) {
+				// fetch entire file
+				range.end = lastByte;
+			}
+		}
+
+		if (range.start) {
+			if (range.end === undefined) {
+				// fetch entire file
+				range.end = lastByte;
+			}
+
+			if (range.start < 0) {
+				// fetch file from head
+				range.start = 0;
+			}
 		}
 	}
 }

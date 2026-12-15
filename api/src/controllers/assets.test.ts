@@ -18,15 +18,17 @@ vi.mock('../database/index.js', () => {
 
 vi.mock('../services/payload.js', () => ({ PayloadService: vi.fn() }));
 
-const { getAsset, getAssetInfo } = vi.hoisted(() => ({
+const { getAsset, getAssetInfo, getStream } = vi.hoisted(() => ({
 	getAsset: vi.fn(),
 	getAssetInfo: vi.fn(),
+	getStream: vi.fn(),
 }));
 
 vi.mock('../services/assets.js', () => ({
 	AssetsService: class {
 		getAsset = getAsset;
 		getAssetInfo = getAssetInfo;
+		getStream = getStream;
 	},
 }));
 
@@ -76,10 +78,12 @@ beforeEach(() => {
 	getAsset.mockImplementation(async () => ({
 		stream: Readable.from(['content']),
 		file,
+		filename: file.filename_disk,
 		stat: { size: 7, modified: storedOn },
 	}));
 
-	getAssetInfo.mockResolvedValue({ file, stat: { size: 7, modified: storedOn } });
+	getAssetInfo.mockResolvedValue({ file, filename: file.filename_disk, stat: { size: 7, modified: storedOn } });
+	getStream.mockImplementation(async () => Readable.from(['content']));
 });
 
 async function getValidators(path = `/assets/${FILE_ID}`) {
@@ -113,6 +117,15 @@ describe('GET /assets/:id', () => {
 		expect(response.headers['cache-control']).toBe('public, max-age=2592000');
 		expect(getAssetInfo).toHaveBeenCalledOnce();
 		expect(getAsset).not.toHaveBeenCalled();
+		expect(getStream).not.toHaveBeenCalled();
+	});
+
+	it('resolves the asset once for an empty If-None-Match', async () => {
+		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', '');
+
+		expect(response.statusCode).toBe(200);
+		expect(getAsset).toHaveBeenCalledOnce();
+		expect(getAssetInfo).not.toHaveBeenCalled();
 	});
 
 	it('sends the content for an If-Modified-Since alone, which a replacement within the same second would match', async () => {
@@ -122,6 +135,7 @@ describe('GET /assets/:id', () => {
 		getAsset.mockImplementation(async () => ({
 			stream: Readable.from(['replaced']),
 			file: replaced,
+			filename: file.filename_disk,
 			stat: { size: 8, modified: storedOn },
 		}));
 
@@ -175,16 +189,54 @@ describe('GET /assets/:id', () => {
 		expect(getAsset).not.toHaveBeenCalled();
 	});
 
+	it('answers a matching If-None-Match with a 304 whatever the Range', async () => {
+		const { etag } = await getValidators();
+
+		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag).set('Range', 'bytes=500-');
+
+		expect(response.statusCode).toBe(304);
+		expect(getAssetInfo).toHaveBeenCalledWith(FILE_ID, {});
+		expect(getStream).not.toHaveBeenCalled();
+	});
+
+	it('opens the stream with the Range for a stale If-None-Match', async () => {
+		// Like checkRange, which normalizes the range in place
+		getStream.mockImplementation(async (_file, _filename, _size, range) => {
+			expect(range).toEqual({ end: 5 });
+			Object.assign(range, { start: 2, end: 6 });
+			return Readable.from(['ntent']);
+		});
+
+		const response = await request(app)
+			.get(`/assets/${FILE_ID}`)
+			.set('If-None-Match', 'W/"stale"')
+			.set('Range', 'bytes=-5');
+
+		expect(response.statusCode).toBe(206);
+		expect(response.headers['content-range']).toBe('bytes 2-6/7');
+		expect(getAssetInfo).toHaveBeenCalledWith(FILE_ID, {});
+		expect(getStream).toHaveBeenCalledOnce();
+	});
+
+	it('ignores the Range of a HEAD', async () => {
+		const response = await request(app).head(`/assets/${FILE_ID}`).set('Range', 'bytes=0-3');
+
+		expect(response.statusCode).toBe(200);
+		expect(response.headers['content-range']).toBeUndefined();
+		expect(response.headers['content-length']).toBe('7');
+	});
+
 	it('sends the content with a new ETag when the file is replaced', async () => {
 		const { etag } = await getValidators();
 		const replaced = { ...file, modified_on: '2026-02-01T00:00:00.000Z', filesize: 8 };
-		getAssetInfo.mockResolvedValue({ file: replaced, stat: { size: 8, modified: storedOn } });
 
-		getAsset.mockImplementation(async () => ({
-			stream: Readable.from(['replaced']),
+		getAssetInfo.mockResolvedValue({
 			file: replaced,
+			filename: file.filename_disk,
 			stat: { size: 8, modified: storedOn },
-		}));
+		});
+
+		getStream.mockImplementation(async () => Readable.from(['replaced']));
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag);
 
@@ -196,13 +248,12 @@ describe('GET /assets/:id', () => {
 	it('sends the content when a replacement only changes the type, which selects the asset policy', async () => {
 		const { etag } = await getValidators();
 		const replaced = { ...file, type: 'application/pdf' };
-		getAssetInfo.mockResolvedValue({ file: replaced, stat: { size: 7, modified: storedOn } });
 
-		getAsset.mockImplementation(async () => ({
-			stream: Readable.from(['content']),
+		getAssetInfo.mockResolvedValue({
 			file: replaced,
+			filename: file.filename_disk,
 			stat: { size: 7, modified: storedOn },
-		}));
+		});
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag);
 
@@ -214,13 +265,8 @@ describe('GET /assets/:id', () => {
 	it('sends the content when the stored file changed without the row, as while a replacement is written', async () => {
 		const { etag } = await getValidators();
 		const replacedOn = new Date('2026-01-01T00:00:00.500Z');
-		getAssetInfo.mockResolvedValue({ file, stat: { size: 7, modified: replacedOn } });
-
-		getAsset.mockImplementation(async () => ({
-			stream: Readable.from(['written']),
-			file,
-			stat: { size: 7, modified: replacedOn },
-		}));
+		getAssetInfo.mockResolvedValue({ file, filename: file.filename_disk, stat: { size: 7, modified: replacedOn } });
+		getStream.mockImplementation(async () => Readable.from(['written']));
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', etag);
 
@@ -239,32 +285,18 @@ describe('GET /assets/:id', () => {
 		expect(response.headers['content-security-policy']).not.toContain("script-src 'self'");
 	});
 
-	it('sends the validators of the file it streams when it changed since the revalidation lookup', async () => {
-		const replaced = { ...file, modified_on: '2026-02-01T00:00:00.000Z', filesize: 8 };
-
-		getAsset.mockImplementation(async () => ({
-			stream: Readable.from(['replaced']),
-			file: replaced,
-			stat: { size: 8, modified: storedOn },
-		}));
-
-		const { etag: replacedEtag } = await getValidators();
-
+	it('streams the file it revalidated for a stale If-None-Match, without resolving it again', async () => {
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', 'W/"stale"');
 
 		expect(response.statusCode).toBe(200);
-		expect(response.headers['etag']).toBe(replacedEtag);
-		expect(response.headers['last-modified']).toBe('Sun, 01 Feb 2026 00:00:00 GMT');
+		expect(response.body.toString()).toBe('content');
+		expect(getAssetInfo).toHaveBeenCalledOnce();
+		expect(getStream).toHaveBeenCalledWith(file, file.filename_disk, 7, undefined);
+		expect(getAsset).not.toHaveBeenCalled();
 	});
 
 	it('leaves the shared system presets untouched', async () => {
 		const presets = structuredClone(SYSTEM_ASSET_ALLOW_LIST);
-
-		// Like resolvePreset, which appends to the transforms of the preset it resolves
-		getAsset.mockImplementation(async (_id, transformation) => {
-			transformation.transforms.push(['toFormat', transformation.format, {}]);
-			return { stream: Readable.from(['content']), file, stat: { size: 7, modified: storedOn } };
-		});
 
 		const first = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('Accept', 'image/webp');
 		const second = await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`).set('Accept', 'image/webp');
@@ -304,32 +336,7 @@ describe('GET /assets/:id', () => {
 		expect(response.headers['last-modified']).toBeUndefined();
 	});
 
-	it('resolves the body from a transformation the revalidation left untouched', async () => {
-		// Like resolvePreset, which appends to the transforms of the preset it resolves
-		getAssetInfo.mockImplementation(async (_id, transformation) => {
-			transformation.transforms.push(['toFormat', transformation.format, {}]);
-			return { file, stat: { size: 7, modified: storedOn } };
-		});
-
-		const response = await request(app)
-			.get(`/assets/${FILE_ID}?key=system-small-cover`)
-			.set('If-None-Match', 'W/"stale"');
-
-		expect(response.statusCode).toBe(200);
-
-		expect(getAsset).toHaveBeenCalledWith(
-			FILE_ID,
-			expect.objectContaining({ transforms: [['resize', { width: 64, height: 64, fit: 'cover' }]] }),
-			undefined
-		);
-	});
-
 	it('keeps the same ETag whether the request is conditional or not', async () => {
-		getAsset.mockImplementation(async (_id, transformation) => {
-			transformation.transforms.push(['toFormat', transformation.format, {}]);
-			return { stream: Readable.from(['content']), file, stat: { size: 7, modified: storedOn } };
-		});
-
 		const { etag } = (await request(app).get(`/assets/${FILE_ID}?key=system-small-cover`)).headers;
 		if (!etag) throw new Error('The asset was served without an ETag');
 
@@ -351,8 +358,8 @@ describe('GET /assets/:id', () => {
 		expect(response.headers['etag']).toBeUndefined();
 	});
 
-	it('drops the validators when the asset cannot be read after a stale revalidation', async () => {
-		getAsset.mockRejectedValue(new ForbiddenException());
+	it('sends no validators when the asset stream cannot be opened after a stale revalidation', async () => {
+		getStream.mockRejectedValue(new ForbiddenException());
 
 		const response = await request(app).get(`/assets/${FILE_ID}`).set('If-None-Match', 'W/"stale"');
 

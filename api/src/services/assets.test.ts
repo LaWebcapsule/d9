@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { Readable } from 'node:stream';
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RangeNotSatisfiableException } from '../exceptions/range-not-satisfiable.js';
 import { getStorage } from '../storage/index.js';
 import { AssetsService } from './assets.js';
 
@@ -157,11 +158,38 @@ describe('AssetsService.getAsset with trim', () => {
 	});
 });
 
+describe('AssetsService.getStream', () => {
+	it('reads the tail of the file for a suffix range', async () => {
+		await service.getStream(file as any, file.filename_disk, 100, { end: 40 });
+
+		expect(storage.read).toHaveBeenCalledWith('original.png', { start: 60, end: 99 });
+	});
+
+	it('rejects a range past the end of the file before reading it', async () => {
+		await expect(service.getStream(file as any, file.filename_disk, 100, { start: 100 })).rejects.toThrow(
+			RangeNotSatisfiableException
+		);
+
+		expect(storage.read).not.toHaveBeenCalled();
+	});
+});
+
+describe('AssetsService.getAsset with a range', () => {
+	it('reads the whole source to generate a transformation', async () => {
+		storage.exists.mockImplementation(async (filename: string) => filename === 'original.png');
+
+		await service.getAsset(FILE_ID, { width: 50 }, { start: 10 });
+
+		expect(storage.read).toHaveBeenNthCalledWith(1, 'original.png');
+		expect(storage.read).toHaveBeenNthCalledWith(2, expect.stringMatching(/^original__/), { start: 10, end: 99 });
+	});
+});
+
 describe('AssetsService.getAssetInfo', () => {
 	it('returns the metadata without opening the storage stream', async () => {
 		const info = await service.getAssetInfo(FILE_ID, {});
 
 		expect(storage.read).not.toHaveBeenCalled();
-		expect(info).toEqual({ file, stat: { size: 100 } });
+		expect(info).toEqual({ file, filename: file.filename_disk, stat: { size: 100 } });
 	});
 });
