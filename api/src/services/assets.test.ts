@@ -186,6 +186,6 @@ describe('AssetsService.getAssetInfo', () => {
 		const info = await service.getAssetInfo(FILE_ID, {});
 
 		expect(storage.read).not.toHaveBeenCalled();
-		expect(info).toEqual({ file, filename: file.filename_disk, stat: { size: 100 } });
+		expect(info).toEqual({ file, filename: file.filename_disk, stat: { size: 100 }, read: expect.any(Function) });
 	});
 });

@@ -38,22 +38,34 @@ export class AssetsService {
 		transformation: TransformationParams,
 		range?: Range
 	): Promise<{ stream: Readable; file: any; filename: string; stat: Stat }> {
-		const assetInfo = await this.getAssetInfo(id, transformation);
+		const { read, ...assetInfo } = await this.getAssetInfo(id, transformation);
 
 		if (range) this.checkRange(range, assetInfo.stat.size);
 
-		return { ...assetInfo, stream: await this.getStream(assetInfo.file, assetInfo.filename, range) };
-	}
-
-	async getStream(file: File, filename: string, range?: Range): Promise<Readable> {
-		const storage = await getStorage();
-		return storage.location(file.storage).read(filename, range);
+		return { ...assetInfo, stream: await read(range) };
 	}
 
 	async getAssetInfo(
 		id: string,
 		transformation: TransformationParams
-	): Promise<{ file: any; filename: string; stat: Stat; stream?: never }> {
+	): Promise<{ file: any; filename: string; stat: Stat; read: (range?: Range) => Promise<Readable>; stream?: never }> {
+		const { file, filename, stat } = await this.resolveAsset(id, transformation);
+
+		// Bound to the object resolved under the accountability, which the caller can't swap for another
+		const location = file.storage;
+
+		const read = async (range?: Range) => {
+			const storage = await getStorage();
+			return storage.location(location).read(filename, range);
+		};
+
+		return { file, filename, stat, read };
+	}
+
+	private async resolveAsset(
+		id: string,
+		transformation: TransformationParams
+	): Promise<{ file: any; filename: string; stat: Stat }> {
 		const storage = await getStorage();
 
 		const publicSettings = await this.knex

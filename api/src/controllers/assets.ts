@@ -246,7 +246,7 @@ router.get(
 
 		let stream: Readable | undefined;
 
-		if (!isHead) stream = await service.getStream(asset.file, asset.filename, range);
+		if (!isHead) stream = await asset.read(range);
 
 		setCacheHeaders();
 
