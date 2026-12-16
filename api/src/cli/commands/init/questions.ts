@@ -1,10 +1,12 @@
 import path from 'path';
+import { isSQLiteUri } from '../../../database/knex-client.js';
 
-const filename = ({ filepath }: { filepath: string }): Record<string, string> => ({
+const filename = ({ filepath }: { filepath: string }): Record<string, any> => ({
 	type: 'input',
 	name: 'filename',
 	message: 'Database File Path:',
 	default: path.join(filepath, 'data.db'),
+	validate: (value: string) => (isSQLiteUri(value) ? 'Enter the path of the database file, not a "file:" URI' : true),
 });
 
 const host = (): Record<string, string> => ({

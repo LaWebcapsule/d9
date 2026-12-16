@@ -15,9 +15,9 @@ files open and migrate with the new driver.
 
 ## Breaking changes
 
-- Double-quoted strings are identifiers, not string literals: a view or trigger stored with one
-  (`SELECT "active" AS status`) fails with `no such column` when used, as does such raw SQL in extensions and flows.
-  Recreate them with single-quoted strings before upgrading (see "Upgrades & Migrations" in the docs).
-- d9 refuses to start when `DB_FILENAME` is a `file:` URI, and ignores `DB_FLAGS`.
+- Double-quoted text is always an identifier, no longer a string when it names no column: a view or trigger that relies
+  on this (`SELECT "active" AS status` with no `active` column) fails with `no such column` when used, as does such raw
+  SQL in extensions and flows. Before upgrading, single-quote those strings (see "Upgrades & Migrations" in the docs).
+- d9 refuses to start when `DB_FILENAME` is a `file:` URI, and ignores `DB_FLAGS` (still rejecting unknown flags).
 - Extensions see a knex client class in `knex.client.config.client` instead of `'sqlite3'`, and the raw connection is no
   longer a driver `Database`, as queries run in a worker thread. `knex.client.dialect` is still `sqlite3`.

@@ -129,6 +129,22 @@ class Client_BetterSQLite3 extends BetterSQLite3Dialect {
 	}
 }
 
+// node-sqlite3's open flags: better-sqlite3 has none, so `DB_FLAGS` is only validated
+export const SQLITE3_FLAGS = [
+	'OPEN_READONLY',
+	'OPEN_READWRITE',
+	'OPEN_CREATE',
+	'OPEN_FULLMUTEX',
+	'OPEN_URI',
+	'OPEN_SHAREDCACHE',
+	'OPEN_PRIVATECACHE',
+];
+
+// better-sqlite3 opens a `file:` URI as a plain path, so it would silently open another, empty database
+export function isSQLiteUri(filename: string) {
+	return filename.startsWith('file:');
+}
+
 /**
  * `DB_CLIENT=sqlite3` runs on better-sqlite3
  */

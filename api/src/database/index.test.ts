@@ -37,6 +37,20 @@ describe('sqlite3', () => {
 		exit.mockRestore();
 	});
 
+	test.each([[['OPEN_NOTREAL']], ['OPEN_URI']])('refuses DB_FLAGS=%j, as knex did with node-sqlite3', (flags) => {
+		const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+			throw new Error('process.exit');
+		});
+
+		env['DB_FLAGS'] = flags;
+
+		expect(() => getDatabase()).toThrow('process.exit');
+		expect(exit).toHaveBeenCalledWith(1);
+
+		delete env['DB_FLAGS'];
+		exit.mockRestore();
+	});
+
 	test('starts with DB_FLAGS, which better-sqlite3 has no equivalent for', () => {
 		env['DB_FLAGS'] = ['OPEN_READWRITE', 'OPEN_CREATE'];
 
