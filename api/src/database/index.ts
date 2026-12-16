@@ -112,11 +112,11 @@ export default function getDatabase(): Knex {
 		poolConfig.afterCreate = (conn: any, callback: any) => {
 			logger.trace('Enabling SQLite Foreign Keys support...');
 
-			conn.pragma('foreign_keys = ON');
-			// better-sqlite3 waits 5 s for a lock, blocking the event loop; node-sqlite3 waited 1 s
-			conn.pragma('busy_timeout = 1000');
-
-			callback(null, conn);
+			conn
+				.pragma('foreign_keys = ON')
+				// better-sqlite3 waits 5 s for a lock, node-sqlite3 waited 1 s
+				.then(() => conn.pragma('busy_timeout = 1000'))
+				.then(() => callback(null, conn), callback);
 		};
 	}
 

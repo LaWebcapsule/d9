@@ -19,6 +19,5 @@ files open and migrate with the new driver.
   (`SELECT "active" AS status`) fails with `no such column` when used, as does such raw SQL in extensions and flows.
   Recreate them with single-quoted strings before upgrading (see "Upgrades & Migrations" in the docs).
 - d9 refuses to start when `DB_FILENAME` is a `file:` URI, and ignores `DB_FLAGS`.
-- Extensions see a knex client class in `knex.client.config.client` instead of `'sqlite3'`, and a better-sqlite3
-  `Database` as the raw connection. `knex.client.dialect` is still `sqlite3`.
-- Queries run on the main thread: while one runs, d9 doesn't serve requests that don't need the database either.
+- Extensions see a knex client class in `knex.client.config.client` instead of `'sqlite3'`, and the raw connection is no
+  longer a driver `Database`, as queries run in a worker thread. `knex.client.dialect` is still `sqlite3`.

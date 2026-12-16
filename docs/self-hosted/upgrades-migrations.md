@@ -28,12 +28,7 @@ driver instead of node-sqlite3. Existing database files open and migrate with it
 - **`DB_FILENAME`** must be the path of the database file: d9 refuses to start when it begins with `file:`. `DB_FLAGS`
   is ignored.
 - **Extensions** that read `knex.client.config.client` get a client class instead of the `'sqlite3'` string, and the raw
-  connection is a better-sqlite3 `Database`. `knex.client.dialect` is still `sqlite3`.
-
-SQLite runs one query at a time, as before, but the driver now runs it on the main thread: while a query runs, d9
-doesn't serve requests that don't need the database either (assets, app files, real-time connections). When another
-process holds a write lock on the file (for example a CLI command while the server runs), a write still waits up to 1
-second before failing with `SQLITE_BUSY`, and d9 doesn't serve other requests during that wait.
+  connection is no longer a driver `Database`: queries run in a worker thread. `knex.client.dialect` is still `sqlite3`.
 
 ## Backing-up a Project
 
