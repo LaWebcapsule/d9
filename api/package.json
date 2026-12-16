@@ -219,7 +219,7 @@
 		"nodemailer-mailgun-transport": "2.1.5",
 		"oracledb": "^6.8.0",
 		"pg": "8.10.0",
-		"sqlite3": "5.1.6",
+		"better-sqlite3": "13.2.0",
 		"tedious": "18.6.1"
 	},
 	"engines": {

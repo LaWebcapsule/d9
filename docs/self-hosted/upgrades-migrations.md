@@ -16,6 +16,25 @@ readTime: 4 min read
 2. Run `npm update`
 3. Run `npx d9 database migrate:latest` to update the DB
 
+### SQLite: better-sqlite3 driver
+
+Since `@wbce-d9/api` 12.10.0, `DB_CLIENT=sqlite3` uses the [better-sqlite3](https://github.com/WiseLibs/better-sqlite3)
+driver instead of node-sqlite3. Existing database files open and migrate with it. Before upgrading, check the following:
+
+- **Views and triggers.** Double-quoted strings are identifiers, not string literals, so a stored view or trigger that
+  contains one (`SELECT "active" AS status`) fails with `no such column` when it's used, and such a trigger makes every
+  write it fires on fail. List them with `SELECT type, name, sql FROM sqlite_master WHERE type IN ('view', 'trigger')`
+  and recreate them with single-quoted strings. The same applies to raw SQL in extensions and flows.
+- **`DB_FILENAME`** must be the path of the database file: d9 refuses to start when it begins with `file:`. `DB_FLAGS`
+  is ignored.
+- **Extensions** that read `knex.client.config.client` get a client class instead of the `'sqlite3'` string, and the raw
+  connection is a better-sqlite3 `Database`. `knex.client.dialect` is still `sqlite3`.
+
+SQLite runs one query at a time, as before, but the driver now runs it on the main thread: while a query runs, d9
+doesn't serve requests that don't need the database either (assets, app files, real-time connections). When another
+process holds a write lock on the file (for example a CLI command while the server runs), a write still waits up to 1
+second before failing with `SQLITE_BUSY`, and d9 doesn't serve other requests during that wait.
+
 ## Backing-up a Project
 
 1. Make a copy of the **files within each storage adapter**, and store them in a safe place.

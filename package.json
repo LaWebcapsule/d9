@@ -43,7 +43,6 @@
 			"jose@>=3.0.0 <=4.15.4": ">=4.15.5 <5.0.0",
 			"follow-redirects@<1.16.1": "^1.16.1",
 			"@babel/traverse@<7.23.2": ">=7.23.2",
-			"tar@<7.5.24": "^7.5.24",
 			"ejs@<3.1.10": ">=3.1.10",
 			"esbuild@<0.28.1": ">=0.28.1",
 			"semver@<7.5.2": ">=7.5.2",
@@ -90,7 +89,6 @@
 			"@tootallnate/once@<2.0.1": "^2.0.1",
 			"js-yaml@<3.15.2": "3.15.2",
 			"js-yaml@>=4.0.0 <4.3.2": "4.3.2",
-			"ip-address@<10.7.4": "^10.7.4",
 			"nanoid@<3.3.18": "3.3.18",
 			"body-parser@>=1.0.0 <1.20.9": "1.20.9",
 			"browserslist@<4.28.7": "^4.28.7",
@@ -124,8 +122,10 @@
 			"isolated-vm",
 			"oracledb",
 			"sharp",
-			"sqlite3",
 			"vue-demi"
+		],
+		"ignoredBuiltDependencies": [
+			"better-sqlite3"
 		],
 		"auditConfig": {
 			"ignoreGhsas": [
