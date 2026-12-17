@@ -1,5 +1,6 @@
 import type { Accountability, Permission, SchemaOverview } from '@wbce-d9/types';
 import { deepMap, parseFilter, parseJSON, parsePreset } from '@wbce-d9/utils';
+import type { Knex } from 'knex';
 import { cloneDeep } from 'lodash-es';
 import hash from 'object-hash';
 import { getCache, getCacheValue, getSystemCache, setCacheValue, setSystemCache } from '../cache.js';
@@ -12,8 +13,11 @@ import { UsersService } from '../services/users.js';
 import { mergePermissions } from '../utils/merge-permissions.js';
 import { mergePermissionsForShare } from './merge-permissions-for-share.js';
 
-export async function getPermissions(accountability: Accountability, schema: SchemaOverview) {
-	const database = getDatabase();
+export async function getPermissions(
+	accountability: Accountability,
+	schema: SchemaOverview,
+	database: Knex = getDatabase()
+) {
 	const { cache } = getCache();
 
 	let permissions: Permission[] = [];
@@ -52,7 +56,7 @@ export async function getPermissions(accountability: Accountability, schema: Sch
 				permissions = parsedPermissions;
 
 				const filterContext = containDynamicData
-					? await getFilterContext(schema, accountability, requiredPermissionData)
+					? await getFilterContext(schema, accountability, requiredPermissionData, database)
 					: {};
 
 				if (containDynamicData && env['CACHE_ENABLED'] !== false) {
@@ -96,7 +100,7 @@ export async function getPermissions(accountability: Accountability, schema: Sch
 		}
 
 		const filterContext = containDynamicData
-			? await getFilterContext(schema, accountability, requiredPermissionData)
+			? await getFilterContext(schema, accountability, requiredPermissionData, database)
 			: {};
 
 		if (cache && env['CACHE_PERMISSIONS'] !== false) {
@@ -172,9 +176,14 @@ function parsePermissions(permissions: any[]) {
 	return { permissions, requiredPermissionData, containDynamicData };
 }
 
-async function getFilterContext(schema: SchemaOverview, accountability: Accountability, requiredPermissionData: any) {
-	const usersService = new UsersService({ schema });
-	const rolesService = new RolesService({ schema });
+async function getFilterContext(
+	schema: SchemaOverview,
+	accountability: Accountability,
+	requiredPermissionData: any,
+	database: Knex
+) {
+	const usersService = new UsersService({ knex: database, schema });
+	const rolesService = new RolesService({ knex: database, schema });
 
 	const filterContext: Record<string, any> = {};
 
