@@ -60,6 +60,6 @@
 		"@wbce-d9/api": "workspace:*"
 	},
 	"engines": {
-		"node": ">=22"
+		"node": "^24 || ^26"
 	}
 }
