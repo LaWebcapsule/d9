@@ -15,6 +15,9 @@ import { getColumn } from '../utils/get-column.js';
 import { stripFunction } from '../utils/strip-function.js';
 import getDatabase from './index.js';
 
+// User collections can't start with "directus_", so the subquery alias never equals the queried table
+const INNER_QUERY_ALIAS = 'directus_inner';
+
 type RunASTOptions = {
 	/**
 	 * Query override for the current level
@@ -269,7 +272,11 @@ async function getDBQuery(
 
 			// A filter across a to-many relation joins it: aggregate the distinct items it matches, not the joined rows
 			if (hasMultiRelationalFilter && !hasMultiRelationalSort) {
-				flatQuery.innerJoin(knex.raw('??', innerQuery.as('inner')), `${table}.${primaryKey}`, `inner.${primaryKey}`);
+				flatQuery.innerJoin(
+					knex.raw('??', innerQuery.as(INNER_QUERY_ALIAS)),
+					`${table}.${primaryKey}`,
+					`${INNER_QUERY_ALIAS}.${primaryKey}`
+				);
 
 				return await applyQuery(knex, table, flatQuery, queryWithoutFilter, schema).query;
 			}
@@ -373,15 +380,19 @@ async function getDBQuery(
 	const wrapperQuery = knex
 		.select(fieldNodes.map(preProcess))
 		.from(table)
-		.innerJoin(knex.raw('??', dbQuery.as('inner')), `${table}.${primaryKey}`, `inner.${primaryKey}`);
+		.innerJoin(
+			knex.raw('??', dbQuery.as(INNER_QUERY_ALIAS)),
+			`${table}.${primaryKey}`,
+			`${INNER_QUERY_ALIAS}.${primaryKey}`
+		);
 
 	if (sortRecords && needsInnerQuery) {
 		innerQuerySortRecords.map((innerQuerySortRecord) => {
-			wrapperQuery.orderBy(`inner.${innerQuerySortRecord.alias}`, innerQuerySortRecord.order);
+			wrapperQuery.orderBy(`${INNER_QUERY_ALIAS}.${innerQuerySortRecord.alias}`, innerQuerySortRecord.order);
 		});
 
 		if (hasMultiRelationalSort) {
-			wrapperQuery.where('inner.directus_row_number', '=', 1);
+			wrapperQuery.where(`${INNER_QUERY_ALIAS}.directus_row_number`, '=', 1);
 			applyLimit(knex, wrapperQuery, queryCopy.limit);
 		}
 	}

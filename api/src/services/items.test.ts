@@ -1468,8 +1468,8 @@ describe('Integration Tests', () => {
 				new RegExp(
 					`select "${table}"."id", "${table}"."name" from "${table}" inner join ` +
 						`\\(select distinct "${table}"."id", "${table}"."id" as "sort_.{5}" from "${table}" left join "${otherTable}" as ".{5}" ` +
-						`on "${table}"."id" = ".{5}"."uploaded_by" where ".{5}"."title" = \\? order by "${table}"."id" asc limit \\?\\) as "inner" ` +
-						`on "${table}"."id" = "inner"."id" order by "inner"."sort_.{5}" asc`
+						`on "${table}"."id" = ".{5}"."uploaded_by" where ".{5}"."title" = \\? order by "${table}"."id" asc limit \\?\\) as "directus_inner" ` +
+						`on "${table}"."id" = "directus_inner"."id" order by "directus_inner"."sort_.{5}" asc`
 				)
 			);
 		});
@@ -1525,8 +1525,8 @@ describe('Integration Tests', () => {
 				new RegExp(
 					`^select count\\(\\*\\) as "count" from "${table}" inner join ` +
 						`\\(select distinct "${table}"."id" from "${table}" left join "${otherTable}" as ".{5}" ` +
-						`on "${table}"."id" = ".{5}"."uploaded_by" where ".{5}"."title" = \\?\\) as "inner" ` +
-						`on "${table}"."id" = "inner"."id" limit \\?$`
+						`on "${table}"."id" = ".{5}"."uploaded_by" where ".{5}"."title" = \\?\\) as "directus_inner" ` +
+						`on "${table}"."id" = "directus_inner"."id" limit \\?$`
 				)
 			);
 		});
@@ -1721,8 +1721,8 @@ describe('Integration Tests', () => {
 						`inner join \\(select distinct "${table}"."id", ".{5}"."title" as "sort_.{5}", ` +
 						`row_number\\(\\) over \\(partition by "${table}"."id" order by ".{5}"."title" asc\\) as "directus_row_number" from "${table}" ` +
 						`left join "${otherTable}" as ".{5}" on "${table}"."id" = ".{5}"."uploaded_by" order by ".{5}"."title" asc limit \\?\\)` +
-						` as "inner" on "${table}"."id" = "inner"."id" ` +
-						`where "inner"."directus_row_number" = \\? order by "inner"."sort_.{5}" asc limit \\?`
+						` as "directus_inner" on "${table}"."id" = "directus_inner"."id" ` +
+						`where "directus_inner"."directus_row_number" = \\? order by "directus_inner"."sort_.{5}" asc limit \\?`
 				)
 			);
 		});
