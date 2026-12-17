@@ -13,11 +13,8 @@ import { UsersService } from '../services/users.js';
 import { mergePermissions } from '../utils/merge-permissions.js';
 import { mergePermissionsForShare } from './merge-permissions-for-share.js';
 
-export async function getPermissions(
-	accountability: Accountability,
-	schema: SchemaOverview,
-	database: Knex = getDatabase()
-) {
+export async function getPermissions(accountability: Accountability, schema: SchemaOverview, trx?: Knex) {
+	const database = trx ?? getDatabase();
 	const { cache } = getCache();
 
 	let permissions: Permission[] = [];
@@ -25,7 +22,8 @@ export async function getPermissions(
 	const { user, role, app, admin, share_scope } = accountability;
 	const cacheKey = `permissions-${hash({ user, role, app, admin, share_scope })}`;
 
-	if (cache && env['CACHE_PERMISSIONS'] !== false) {
+	// Data read inside a transaction can still be rolled back: keep it out of the shared cache
+	if (cache && env['CACHE_PERMISSIONS'] !== false && !trx) {
 		let cachedPermissions;
 
 		try {
@@ -103,7 +101,7 @@ export async function getPermissions(
 			? await getFilterContext(schema, accountability, requiredPermissionData, database)
 			: {};
 
-		if (cache && env['CACHE_PERMISSIONS'] !== false) {
+		if (cache && env['CACHE_PERMISSIONS'] !== false && !trx) {
 			await setSystemCache(cacheKey, { permissions, containDynamicData });
 
 			if (containDynamicData && env['CACHE_ENABLED'] !== false) {
