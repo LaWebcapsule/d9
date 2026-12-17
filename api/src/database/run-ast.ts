@@ -8,7 +8,7 @@ import { PayloadService } from '../services/payload.js';
 import type { AST, ASTQuery, FieldNode, FunctionFieldNode, M2ONode, NestedCollectionNode } from '../types/ast.js';
 import { applyFunctionToColumnName } from '../utils/apply-function-to-column-name.js';
 import type { ColumnSortRecord } from '../utils/apply-query.js';
-import applyQuery, { applyLimit, applySort, generateAlias } from '../utils/apply-query.js';
+import applyQuery, { applyFilter, applyLimit, applySort, generateAlias } from '../utils/apply-query.js';
 import { getCollectionFromAlias } from '../utils/get-collection-from-alias.js';
 import type { AliasMap } from '../utils/get-column-path.js';
 import { getColumn } from '../utils/get-column.js';
@@ -252,13 +252,32 @@ async function getDBQuery(
 
 	queryCopy.limit = typeof queryCopy.limit === 'number' ? queryCopy.limit : 100;
 
-	// Queries with aggregates and groupBy will not have duplicate result
+	const primaryKey = schema.collections[table]!.primary;
+
 	if (queryCopy.aggregate || queryCopy.group) {
+		const { filter, ...queryWithoutFilter } = queryCopy;
 		const flatQuery = knex.select(fieldNodes.map(preProcess)).from(table);
+
+		if (filter) {
+			const innerQuery = knex.select(`${table}.${primaryKey}`).distinct().from(table);
+			const { hasMultiRelationalFilter } = applyFilter(knex, schema, innerQuery, filter, table, {});
+
+			// A sort across a to-many relation would join every related row once the filter is moved to the subquery
+			const hasMultiRelationalSort =
+				queryCopy.sort &&
+				applySort(knex, schema, knex.from(table), queryCopy.sort, table, {}, true)?.hasMultiRelationalSort;
+
+			// A filter across a to-many relation joins it: aggregate the distinct items it matches, not the joined rows
+			if (hasMultiRelationalFilter && !hasMultiRelationalSort) {
+				flatQuery.innerJoin(knex.raw('??', innerQuery.as('inner')), `${table}.${primaryKey}`, `inner.${primaryKey}`);
+
+				return await applyQuery(knex, table, flatQuery, queryWithoutFilter, schema).query;
+			}
+		}
+
 		return await applyQuery(knex, table, flatQuery, queryCopy, schema).query;
 	}
 
-	const primaryKey = schema.collections[table]!.primary;
 	const aliasMap: AliasMap = Object.create(null);
 	let dbQuery = knex.from(table);
 	let sortRecords: ColumnSortRecord[] | undefined;
