@@ -320,17 +320,14 @@ export default async function getASTFromQuery(
 			if (fieldKey.includes('*') === false) continue;
 
 			if (fieldKey === '*') {
-				const aliases = Object.keys(alias);
-
 				// Set to all fields in collection
 				if (allowedFields.includes('*')) {
-					fields.splice(index, 1, ...fieldsInCollection, ...aliases);
+					fields.splice(index, 1, ...fieldsInCollection, ...Object.keys(alias));
 				} else {
 					// Set to all allowed fields
-					const allowedAliases = aliases.filter((fieldKey) => {
-						const name = alias[fieldKey]!;
-						return allowedFields!.includes(name);
-					});
+					const allowedAliases = Object.entries(alias)
+						.filter(([_fieldKey, name]) => allowedFields!.includes(name))
+						.map(([fieldKey]) => fieldKey);
 
 					fields.splice(index, 1, ...allowedFields, ...allowedAliases);
 				}
@@ -354,9 +351,7 @@ export default async function getASTFromQuery(
 
 				const nonRelationalFields = allowedFields.filter((fieldKey) => relationalFields.includes(fieldKey) === false);
 
-				const aliasFields = Object.keys(alias).map((fieldKey) => {
-					const name = alias[fieldKey];
-
+				const aliasFields = Object.entries(alias).map(([fieldKey, name]) => {
 					if (relationalFields.includes(name)) {
 						return `${fieldKey}.${parts.slice(1).join('.')}`;
 					}
