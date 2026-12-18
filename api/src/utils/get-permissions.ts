@@ -22,8 +22,9 @@ export async function getPermissions(accountability: Accountability, schema: Sch
 	const { user, role, app, admin, share_scope } = accountability;
 	const cacheKey = `permissions-${hash({ user, role, app, admin, share_scope })}`;
 
-	// Data read inside a transaction can still be rolled back: keep it out of the shared cache
-	if (cache && env['CACHE_PERMISSIONS'] !== false && !trx) {
+	// Within a transaction the cache still serves the committed permissions, so the transaction must not change them;
+	// data read through the transaction can still be rolled back, so it is never written to the shared cache
+	if (cache && env['CACHE_PERMISSIONS'] !== false) {
 		let cachedPermissions;
 
 		try {
@@ -57,7 +58,7 @@ export async function getPermissions(accountability: Accountability, schema: Sch
 					? await getFilterContext(schema, accountability, requiredPermissionData, database)
 					: {};
 
-				if (containDynamicData && env['CACHE_ENABLED'] !== false) {
+				if (containDynamicData && env['CACHE_ENABLED'] !== false && !trx) {
 					await setCacheValue(cache, `filterContext-${hash({ user, role, permissions })}`, filterContext);
 				}
 
