@@ -5,7 +5,7 @@
 import { REGEX_BETWEEN_PARENS } from '@wbce-d9/constants';
 import type { Accountability, PermissionsAction, Query, SchemaOverview } from '@wbce-d9/types';
 import type { Knex } from 'knex';
-import { cloneDeep, isEmpty, mapKeys, omitBy, uniq } from 'lodash-es';
+import { cloneDeep, mapKeys, omitBy, uniq } from 'lodash-es';
 import type { AST, ASTQuery, FieldNode, FunctionFieldNode, NestedCollectionNode } from '../types/index.js';
 import { getRelationType } from '../utils/get-relation-type.js';
 
@@ -90,7 +90,7 @@ export default async function getASTFromQuery(
 		delete query.sort;
 	}
 
-	const children = await parseFields(collection, fields, deep);
+	const children = await parseFields(collection, fields, query.alias ?? {}, deep);
 
 	const ast: AST = {
 		type: 'root',
@@ -101,10 +101,19 @@ export default async function getASTFromQuery(
 
 	return ast;
 
-	async function parseFields(parentCollection: string, fields: string[] | null, deep?: Record<string, any>) {
+	/**
+	 * `alias` is the alias map of the level being parsed: the query's for the root fields, the `_alias` of the relation's
+	 * `deep` for the fields of a related collection
+	 */
+	async function parseFields(
+		parentCollection: string,
+		fields: string[] | null,
+		alias: Record<string, string>,
+		deep?: Record<string, any>
+	) {
 		if (!fields) return [];
 
-		fields = await convertWildcards(parentCollection, fields);
+		fields = await convertWildcards(parentCollection, fields, alias);
 
 		if (!fields || !Array.isArray(fields)) return [];
 
@@ -115,12 +124,7 @@ export default async function getASTFromQuery(
 		for (const fieldKey of fields) {
 			let name = fieldKey;
 
-			if (query.alias) {
-				// check for field alias (is is one of the key)
-				if (name in query.alias) {
-					name = query.alias[fieldKey]!;
-				}
-			}
+			if (Object.hasOwn(alias, fieldKey)) name = alias[fieldKey]!;
 
 			const isRelational =
 				name.includes('.') ||
@@ -196,9 +200,7 @@ export default async function getASTFromQuery(
 		for (const [fieldKey, nestedFields] of Object.entries(relationalStructure)) {
 			let fieldName = fieldKey;
 
-			if (query.alias && fieldKey in query.alias) {
-				fieldName = query.alias[fieldKey]!;
-			}
+			if (Object.hasOwn(alias, fieldKey)) fieldName = alias[fieldKey]!;
 
 			const relatedCollection = getRelatedCollection(parentCollection, fieldName);
 			const relation = getRelation(parentCollection, fieldName);
@@ -233,16 +235,16 @@ export default async function getASTFromQuery(
 				};
 
 				for (const relatedCollection of allowedCollections) {
+					const deepQuery = getDeepQuery(deep?.[`${fieldKey}:${relatedCollection}`] || {});
+
 					child.children[relatedCollection] = await parseFields(
 						relatedCollection,
 						Array.isArray(nestedFields) ? nestedFields : (nestedFields as anyNested)[relatedCollection] || [],
+						deepQuery['alias'] ?? {},
 						deep?.[`${fieldKey}:${relatedCollection}`]
 					);
 
-					child.query[relatedCollection] = formatSearch(
-						relatedCollection,
-						getDeepQuery(deep?.[`${fieldKey}:${relatedCollection}`] || {})
-					);
+					child.query[relatedCollection] = formatSearch(relatedCollection, deepQuery);
 
 					child.relatedKey[relatedCollection] = schema.collections[relatedCollection]!.primary;
 				}
@@ -251,9 +253,7 @@ export default async function getASTFromQuery(
 					continue;
 				}
 
-				// update query alias for children parseFields
-				const deepAlias = getDeepQuery(deep?.[fieldKey] || {})?.['alias'];
-				if (!isEmpty(deepAlias)) query.alias = deepAlias;
+				const deepQuery = getDeepQuery(deep?.[fieldKey] || {});
 
 				child = {
 					type: relationType,
@@ -262,8 +262,13 @@ export default async function getASTFromQuery(
 					parentKey: schema.collections[parentCollection]!.primary,
 					relatedKey: schema.collections[relatedCollection]!.primary,
 					relation: relation,
-					query: formatSearch(relatedCollection, getDeepQuery(deep?.[fieldKey] || {})),
-					children: await parseFields(relatedCollection, nestedFields as string[], deep?.[fieldKey] || {}),
+					query: formatSearch(relatedCollection, deepQuery),
+					children: await parseFields(
+						relatedCollection,
+						nestedFields as string[],
+						deepQuery['alias'] ?? {},
+						deep?.[fieldKey] || {}
+					),
 				};
 
 				if (relationType === 'o2m' && !child!.query.sort) {
@@ -290,7 +295,7 @@ export default async function getASTFromQuery(
 		});
 	}
 
-	async function convertWildcards(parentCollection: string, fields: string[]) {
+	async function convertWildcards(parentCollection: string, fields: string[], alias: Record<string, string>) {
 		fields = cloneDeep(fields);
 
 		const fieldsInCollection = Object.entries(schema.collections[parentCollection]!.fields).map(([name]) => name);
@@ -313,7 +318,7 @@ export default async function getASTFromQuery(
 			if (fieldKey.includes('*') === false) continue;
 
 			if (fieldKey === '*') {
-				const aliases = Object.keys(query.alias ?? {});
+				const aliases = Object.keys(alias);
 
 				// Set to all fields in collection
 				if (allowedFields.includes('*')) {
@@ -321,7 +326,7 @@ export default async function getASTFromQuery(
 				} else {
 					// Set to all allowed fields
 					const allowedAliases = aliases.filter((fieldKey) => {
-						const name = query.alias![fieldKey]!;
+						const name = alias[fieldKey]!;
 						return allowedFields!.includes(name);
 					});
 
@@ -347,8 +352,8 @@ export default async function getASTFromQuery(
 
 				const nonRelationalFields = allowedFields.filter((fieldKey) => relationalFields.includes(fieldKey) === false);
 
-				const aliasFields = Object.keys(query.alias ?? {}).map((fieldKey) => {
-					const name = query.alias![fieldKey];
+				const aliasFields = Object.keys(alias).map((fieldKey) => {
+					const name = alias[fieldKey];
 
 					if (relationalFields.includes(name)) {
 						return `${fieldKey}.${parts.slice(1).join('.')}`;
