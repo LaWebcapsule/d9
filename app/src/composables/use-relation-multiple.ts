@@ -5,8 +5,10 @@ import { RelationO2M } from '@/composables/use-relation-o2m';
 import {
 	META_KEY,
 	getDeleteKey,
+	getLoadedValuesKey,
 	getOnlyIf,
 	useDetectConflicts,
+	useLoadedValues,
 	withDeleteConditions,
 	withOnlyIf,
 } from '@/utils/edit-conflicts';
@@ -46,6 +48,7 @@ export function useRelationMultiple(
 	itemId: Ref<string | number>
 ) {
 	const detectConflicts = useDetectConflicts();
+	const loadedValues = useLoadedValues();
 	const loading = ref(false);
 	const fetchedItems = ref<Record<string, any>[]>([]);
 	// The links of the loaded items to this item, by their primary key, for the conditions of their changes
@@ -279,18 +282,24 @@ export function useRelationMultiple(
 			const info = relation.value;
 			if (!info) return;
 
+			// The selected item can be deleted by someone else before the save: an empty condition makes the API check
+			// that it still exists, instead of updating nothing (o2m) or creating it again (m2m, m2a)
+			const existsCondition = detectConflicts ? { [META_KEY]: { onlyIf: {} } } : {};
+
 			const selected = items.map((item) => {
 				switch (info.type) {
 					case 'o2m':
 						return {
 							[info.reverseJunctionField.field]: itemId.value,
 							[info.relatedPrimaryKeyField.field]: item,
+							...existsCondition,
 						};
 					case 'm2m':
 						return {
 							[info.reverseJunctionField.field]: itemId.value,
 							[info.junctionField.field]: {
 								[info.relatedPrimaryKeyField.field]: item,
+								...existsCondition,
 							},
 						};
 
@@ -302,6 +311,7 @@ export function useRelationMultiple(
 							[info.collectionField.field]: collection,
 							[info.junctionField.field]: {
 								[info.relationPrimaryKeyFields[collection].field]: item,
+								...existsCondition,
 							},
 						};
 					}
@@ -322,6 +332,11 @@ export function useRelationMultiple(
 		function withDeleteConditionsOf(key: string | number) {
 			const info = relation.value;
 			if (!detectConflicts || !info) return key;
+
+			// Removing an item from the list only unlinks it, or deletes a junction row: nothing someone else changed
+			// gets lost, and the API only unlinks the items that are still in the list. Only deleting the item itself
+			// is checked.
+			if (info.type !== 'o2m' || info.relation.meta?.one_deselect_action !== 'delete') return key;
 
 			const fetchedItem = getFetchedItem(key);
 			const parentField = info.reverseJunctionField.field;
@@ -600,6 +615,27 @@ export function useRelationMultiple(
 			},
 			{ immediate: true }
 		);
+
+		// Shown in the conflicts drawer when a selected item is gone. The values of an item opened to edit it are kept.
+		watch(fetchedSelectItems, (items) => {
+			const info = relation.value;
+			if (!loadedValues || !info) return;
+
+			for (const item of items) {
+				const related = info.type === 'o2m' ? item : item[info.junctionField.field];
+
+				const collection = info.type === 'm2a' ? item[info.collectionField.field] : info.relatedCollection.collection;
+
+				const primaryKeyField =
+					info.type === 'm2a' ? info.relationPrimaryKeyFields[collection]?.field : info.relatedPrimaryKeyField.field;
+
+				const key = primaryKeyField ? related?.[primaryKeyField] : undefined;
+				if (key === undefined || key === null) continue;
+
+				const loadedKey = getLoadedValuesKey(collection, key);
+				if (!loadedValues.has(loadedKey)) loadedValues.set(loadedKey, related);
+			}
+		});
 
 		return { fetchedSelectItems, selected, isItemSelected, selectedOnPage };
 

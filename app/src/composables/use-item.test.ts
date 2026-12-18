@@ -524,12 +524,18 @@ describe('Edit conflicts', () => {
 
 		edits.value = { title: 'Mine' };
 		await save().catch(() => undefined);
+
+		// They changed another field too
+		vi.mocked(api.get).mockResolvedValue({ data: { data: { id: 1, title: 'Theirs', status: 'published' } } });
+
 		await resolveConflicts(['theirs']);
 
-		// Nothing left to save
+		// Nothing left to save, the item is loaded again
 		expect(api.patch).toHaveBeenCalledTimes(1);
+		expect(api.get).toHaveBeenLastCalledWith('/items/test/1', expect.anything());
 		expect(edits.value).toEqual({});
 		expect(item.value?.['title']).toBe('Theirs');
+		expect(item.value?.['status']).toBe('published');
 		expect(conflicts.value).toBeNull();
 
 		// Editing the field again is based on their value

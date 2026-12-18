@@ -15,11 +15,36 @@ export const META_KEY = '$__meta';
 export const DETECT_CONFLICTS: InjectionKey<boolean> = Symbol('detect-conflicts');
 
 /**
+ * The values the item drawers loaded of the nested items edited on the page, by `collection:key`. Never saved,
+ * only shown when an edited item is gone.
+ */
+export type LoadedValues = Map<string, Record<string, any>>;
+
+const LOADED_VALUES: InjectionKey<LoadedValues> = Symbol('loaded-values');
+
+/**
  * Let the relational interfaces and item drawers below the current component add the conditions for detecting
  * conflicting changes to their edits. Only for pages that show the reported conflicts.
  */
-export function provideDetectConflicts(detectConflicts: boolean) {
-	if (getCurrentInstance()) provide(DETECT_CONFLICTS, detectConflicts);
+export function provideDetectConflicts(detectConflicts: boolean): LoadedValues {
+	const loadedValues: LoadedValues = new Map();
+	if (!getCurrentInstance()) return loadedValues;
+
+	provide(DETECT_CONFLICTS, detectConflicts);
+	if (detectConflicts) provide(LOADED_VALUES, loadedValues);
+
+	return loadedValues;
+}
+
+/**
+ * The values loaded of the nested items edited on the page, `null` when the page doesn't show conflicts
+ */
+export function useLoadedValues(): LoadedValues | null {
+	return getCurrentInstance() ? inject(LOADED_VALUES, null) : null;
+}
+
+export function getLoadedValuesKey(collection: string, key: string | number) {
+	return `${collection}:${key}`;
 }
 
 /**
@@ -53,7 +78,7 @@ export type EditConflict = {
 };
 
 /**
- * `mine` keeps the local change (update / delete / restore the row), `theirs` accepts the current state
+ * `mine` keeps the local change (update / delete the row), `theirs` accepts the current state
  */
 export type ConflictChoice = 'mine' | 'theirs';
 
@@ -114,12 +139,16 @@ export function withOnlyIf(collection: string, original: Record<string, any>, ed
 
 	// Changes to an existing item always check that it still exists, also without conditions on its own fields (eg.
 	// when only its nested items were changed). Otherwise the API would create an item that is gone again.
-	// A reference to an item without changes (only its primary key) isn't an update of it.
+	// A reference to an item without changes (only its primary key) isn't an update of it, unless it asks for that
+	// check with empty conditions, like an item selected in a list.
 	const primaryKeyField = useFieldsStore().getPrimaryKeyFieldForCollection(collection)?.field;
 	const isExisting = !!primaryKeyField && original[primaryKeyField] !== undefined && original[primaryKeyField] !== null;
 	const hasChanges = fields.some((field) => field !== primaryKeyField);
+	const checksExistence = isPlainObject(meta?.onlyIf) && Object.keys(meta.onlyIf).length === 0;
 
-	return Object.keys(onlyIf).length > 0 || (isExisting && hasChanges) ? { ...values, [META_KEY]: { onlyIf } } : values;
+	return Object.keys(onlyIf).length > 0 || checksExistence || (isExisting && hasChanges)
+		? { ...values, [META_KEY]: { onlyIf } }
+		: values;
 }
 
 /**
@@ -279,6 +308,52 @@ export function walkEdits(
  * Apply the choices for the reported conflicts to the edits, so they can be saved again. Returns the
  * changed edits and the conditions to use for the root item.
  */
+function isEmptyAlterations(value: unknown) {
+	if (!isPlainObject(value)) return false;
+
+	const entries = Object.entries(value as Record<string, unknown>);
+
+	return entries.every(
+		([key, changes]) => ['create', 'update', 'delete'].includes(key) && Array.isArray(changes) && changes.length === 0
+	);
+}
+
+function isOneToManyField(collection: string, field: string) {
+	return useRelationsStore()
+		.getRelationsForField(collection, field)
+		.some((relation) => getRelationType({ relation, collection, field }) === 'o2m');
+}
+
+/**
+ * Remove the new items that only link to the given item, like junction rows
+ */
+function dropNewLinks(
+	collection: string,
+	entries: unknown,
+	relatedCollection: string,
+	isLinkedItem: (item: Record<string, any>) => boolean
+) {
+	if (!Array.isArray(entries)) return;
+
+	const relationsStore = useRelationsStore();
+
+	for (let index = entries.length - 1; index >= 0; index--) {
+		const entry = entries[index];
+		if (!isPlainObject(entry)) continue;
+
+		const isLink = Object.entries(entry).some(
+			([field, value]) =>
+				isPlainObject(value) &&
+				isLinkedItem(value) &&
+				relationsStore
+					.getRelationsForField(collection, field)
+					.some((relation) => relation.field === field && relation.related_collection === relatedCollection)
+		);
+
+		if (isLink) entries.splice(index, 1);
+	}
+}
+
 export function resolveEditConflicts(options: {
 	collection: string;
 	/** `null` for a singleton that doesn't exist yet */
@@ -315,6 +390,11 @@ export function resolveEditConflicts(options: {
 
 		walkEdits(collection, edits, {
 			alterations(childCollection, alterations, parentField) {
+				// A new link to an item that is gone, like one selected in a many-to-many list: nothing to link anymore
+				if (conflict.action === 'update' && conflict.type === 'unavailable') {
+					dropNewLinks(childCollection, alterations.create, conflict.collection, isConflictItem);
+				}
+
 				if (childCollection !== conflict.collection) return;
 
 				if (conflict.action === 'delete') {
@@ -338,21 +418,10 @@ export function resolveEditConflicts(options: {
 
 				if (index === -1) return;
 
-				// Someone else linked the item to another item: keeping that drops the changes made to it here, the
-				// item belongs to the other one now
-				if (conflict.type === 'changed' && conflict.field === parentField) {
-					if (choice === 'theirs') alterations.update.splice(index, 1);
-					return;
-				}
-
-				if (conflict.type !== 'unavailable') return;
-
-				const [removed] = alterations.update.splice(index, 1);
-
-				// Restore the item with the local changes
-				if (choice === 'mine') {
-					const { [primaryKeyField]: _key, [META_KEY]: _meta, ...values } = removed;
-					alterations.create = [...(alterations.create ?? []), values];
+				// The item is gone, or someone else removed it from the list or linked it to another item: the changes
+				// to it can't be saved
+				if (conflict.type === 'unavailable' || (conflict.type === 'changed' && conflict.field === parentField)) {
+					alterations.update.splice(index, 1);
 				}
 			},
 			item(itemCollection, item, parent) {
@@ -369,17 +438,19 @@ export function resolveEditConflicts(options: {
 					return;
 				}
 
-				// Many-to-one item that is gone: restore it with the local changes, or leave the relation as it is
-				if (conflict.type === 'unavailable' && parent) {
-					if (choice === 'mine') {
-						delete item[primaryKeyField];
-						delete item[META_KEY];
-					} else {
-						delete parent.item[parent.field];
-					}
-				}
+				// Many-to-one item that is gone: the changes to it can't be saved, the relation stays as it is
+				if (conflict.type === 'unavailable' && parent) delete parent.item[parent.field];
 			},
 		});
+	});
+
+	// Lists left without any change would still save the item, with its hooks, activity and revision
+	walkEdits(collection, edits, {
+		item(itemCollection, item) {
+			for (const [field, value] of Object.entries(item)) {
+				if (isEmptyAlterations(value) && isOneToManyField(itemCollection, field)) delete item[field];
+			}
+		},
 	});
 
 	return { edits, rootOnlyIf };

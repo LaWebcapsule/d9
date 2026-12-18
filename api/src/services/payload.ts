@@ -19,7 +19,13 @@ import type {
 	MutationOptions,
 	PrimaryKey,
 } from '../types/index.js';
-import { META_KEY, detectConflicts, extractDeleteConditions, isUnavailable } from '../utils/conflicts.js';
+import {
+	META_KEY,
+	detectConflicts,
+	extractDeleteConditions,
+	extractOnlyIf,
+	isUnavailable,
+} from '../utils/conflicts.js';
 import { generateHash } from '../utils/generate-hash.js';
 import { ItemsService } from './items.js';
 
@@ -407,6 +413,33 @@ export class PayloadService {
 	}
 
 	/**
+	 * Linking an existing item without changing it only needs to read it: its conditions are checked without
+	 * updating it, so no update permission is needed and no hook, revision or preset is triggered
+	 */
+	private async checkLinkConditions(
+		collection: string,
+		key: PrimaryKey,
+		record: Partial<Item>,
+		opts?: MutationOptions
+	): Promise<void> {
+		const { onlyIf } = extractOnlyIf(record);
+
+		const conflicts = await detectConflicts({
+			knex: this.knex,
+			schema: this.schema,
+			accountability: this.accountability,
+			collection,
+			items: [{ key, onlyIf: onlyIf ?? {} }],
+			action: 'update',
+			emitEvents: opts?.emitEvents,
+		});
+
+		if (conflicts.length === 0) return;
+		if (!opts?.conflicts) throw new ConflictException(conflicts);
+		opts.conflicts.push(...conflicts);
+	}
+
+	/**
 	 * Recursively save/update all nested related Any-to-One items
 	 */
 	async processA2O(
@@ -473,7 +506,7 @@ export class PayloadService {
 
 			// Conditions only apply to existing items: an item that is gone is reported, not created again
 			if (exists || (hasPrimaryKey && META_KEY in relatedRecord)) {
-				const fieldsToUpdate = omit(relatedRecord, relatedPrimary);
+				const fieldsToUpdate = omit(relatedRecord, relatedPrimary, META_KEY);
 
 				if (Object.keys(fieldsToUpdate).length > 0) {
 					await itemsService.updateOne(relatedPrimaryKey, relatedRecord, {
@@ -484,6 +517,8 @@ export class PayloadService {
 						mutationTracker: opts?.mutationTracker,
 						conflicts: opts?.conflicts,
 					});
+				} else if (META_KEY in relatedRecord) {
+					await this.checkLinkConditions(relatedCollection, relatedPrimaryKey, relatedRecord, opts);
 				}
 			} else {
 				relatedPrimaryKey = await itemsService.createOne(relatedRecord, {
@@ -564,7 +599,7 @@ export class PayloadService {
 
 			// Conditions only apply to existing items: an item that is gone is reported, not created again
 			if (exists || (hasPrimaryKey && META_KEY in relatedRecord)) {
-				const fieldsToUpdate = omit(relatedRecord, relatedPrimaryKeyField);
+				const fieldsToUpdate = omit(relatedRecord, relatedPrimaryKeyField, META_KEY);
 
 				if (Object.keys(fieldsToUpdate).length > 0) {
 					await itemsService.updateOne(relatedPrimaryKey, relatedRecord, {
@@ -575,6 +610,8 @@ export class PayloadService {
 						mutationTracker: opts?.mutationTracker,
 						conflicts: opts?.conflicts,
 					});
+				} else if (META_KEY in relatedRecord) {
+					await this.checkLinkConditions(relation.related_collection, relatedPrimaryKey, relatedRecord, opts);
 				}
 			} else {
 				relatedPrimaryKey = await itemsService.createOne(relatedRecord, {

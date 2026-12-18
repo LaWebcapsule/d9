@@ -9,6 +9,7 @@ import {
 	EditConflict,
 	META_KEY,
 	OnlyIf,
+	getLoadedValuesKey,
 	getOnlyIf,
 	provideDetectConflicts,
 	resolveEditConflicts,
@@ -68,7 +69,7 @@ export function useItem(
 	const { info: collectionInfo, primaryKeyField } = useCollection(collection);
 
 	// Nested items get their conditions from the relational interfaces and item drawers on this page
-	provideDetectConflicts(detectConflicts);
+	const loadedValues = provideDetectConflicts(detectConflicts);
 
 	const item = ref<Record<string, any> | null>(null);
 	const error = ref<any>(null);
@@ -291,8 +292,12 @@ export function useItem(
 		onlyIfOverrides.value = resolved.rootOnlyIf;
 		conflicts.value = null;
 
-		// Nothing left to save when all the conflicting changes were dropped
-		if (!hasEdits.value) return item.value;
+		// Nothing left to save when all the conflicting changes were dropped. Load the item again, as the other fields
+		// can have been changed too, and only the conflicting ones were updated above.
+		if (!hasEdits.value) {
+			if (!isNew.value) await getItem();
+			return item.value;
+		}
 
 		return await save();
 	}
@@ -607,6 +612,11 @@ export function useItem(
 
 	function setItemValueToResponse(response: AxiosResponse) {
 		loadedItem.value = isBatch.value ? null : cloneDeep(response.data.data);
+
+		// The conflicts drawer tells from them whether a many-to-one field was changed here
+		if (loadedItem.value && primaryKey.value !== null) {
+			loadedValues.set(getLoadedValuesKey(collection.value, primaryKey.value), loadedItem.value);
+		}
 
 		if (
 			(collection.value.startsWith('directus_') && collection.value !== 'directus_collections') ||

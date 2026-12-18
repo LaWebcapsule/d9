@@ -207,6 +207,10 @@ describe('withOnlyIf', () => {
 		expect(withOnlyIf('articles', original, { id: 1 })).toEqual({ id: 1 });
 	});
 
+	test('keeps empty conditions, which check that the item still exists', () => {
+		expect(withOnlyIf('articles', {}, { id: 2, $__meta: { onlyIf: {} } })).toEqual({ id: 2, $__meta: { onlyIf: {} } });
+	});
+
 	test('drops conditions of fields that are not edited anymore, and an empty meta key', () => {
 		const edits = { id: 1, $__meta: { onlyIf: { title: { _sha256: sha256Digest('First') } } } };
 
@@ -347,15 +351,12 @@ describe('resolveEditConflicts: link of a nested item', () => {
 			choices: [choice],
 		}).edits;
 
-	test('keeping theirs drops the changes, the item belongs to the other item now', () => {
-		expect(resolve('theirs')['translations'].update).toEqual([]);
-	});
-
-	test('keeping mine saves the changes and links the item back', () => {
-		expect(resolve('mine')['translations'].update[0].$__meta.onlyIf.articles_id).toEqual({
-			_sha256: sha256Digest(2),
-		});
-	});
+	test.each(['mine', 'theirs'] as const)(
+		'drops the changes whatever the choice (%s), the item belongs to the other item now',
+		(choice) => {
+			expect(resolve(choice)).not.toHaveProperty('translations');
+		}
+	);
 });
 
 describe('resolveEditConflicts', () => {
@@ -418,7 +419,7 @@ describe('resolveEditConflicts', () => {
 		expect(result.edits.translations.update[0]).toEqual({ id: 10, $__meta: { onlyIf: {} } });
 	});
 
-	test('restores an unavailable nested item with the local changes, or discards them', () => {
+	test('drops the changes to an unavailable nested item, whatever the choice', () => {
 		const deleted: EditConflict = {
 			collection: 'articles_translations',
 			key: 10,
@@ -426,13 +427,10 @@ describe('resolveEditConflicts', () => {
 			type: 'unavailable',
 		};
 
-		const mine = resolve([deleted], ['mine']);
-		expect(mine.edits.translations.update).toEqual([]);
-		expect(mine.edits.translations.create).toEqual([{ body: 'My body' }]);
-
-		const theirs = resolve([deleted], ['theirs']);
-		expect(theirs.edits.translations.update).toEqual([]);
-		expect(theirs.edits.translations.create).toEqual([]);
+		for (const choice of ['mine', 'theirs'] as const) {
+			const result = resolve([deleted], [choice]);
+			expect(result.edits).not.toHaveProperty('translations');
+		}
 	});
 
 	test('deletes a changed nested item anyway, or keeps it', () => {
@@ -470,10 +468,10 @@ describe('resolveEditConflicts', () => {
 
 		const input = { translations: { create: [], update: [], delete: [{ id: 11, $__meta: { onlyIf: {} } }] } };
 
-		expect(resolve([deleteUnavailable], ['mine'], input as any).edits.translations.delete).toEqual([]);
+		expect(resolve([deleteUnavailable], ['mine'], input as any).edits).not.toHaveProperty('translations');
 	});
 
-	test('creates an unavailable many-to-one item again, or leaves the relation as it is', () => {
+	test('drops the changes to an unavailable many-to-one item, whatever the choice', () => {
 		const authorUnavailable: EditConflict = { collection: 'users', key: 'u1', action: 'update', type: 'unavailable' };
 
 		const input = () => ({
@@ -481,12 +479,39 @@ describe('resolveEditConflicts', () => {
 			author: { id: 'u1', name: 'Jane Doe', $__meta: { onlyIf: { name: { _sha256: sha256Digest('Jane') } } } },
 		});
 
-		expect(resolve([authorUnavailable], ['mine'], input() as any).edits).toEqual({
-			title: 'Mine',
-			author: { name: 'Jane Doe' },
+		expect(resolve([authorUnavailable], ['mine'], input() as any).edits).toEqual({ title: 'Mine' });
+		expect(resolve([authorUnavailable], ['theirs'], input() as any).edits).toEqual({ title: 'Mine' });
+	});
+
+	test('drops the new link to a selected many-to-many item that is gone, whatever the choice', () => {
+		const languageUnavailable: EditConflict = {
+			collection: 'languages',
+			key: 'fr',
+			action: 'update',
+			type: 'unavailable',
+		};
+
+		const input = () => ({
+			translations: {
+				create: [
+					{ articles_id: 1, languages_code: { code: 'fr', $__meta: { onlyIf: {} } } },
+					{ articles_id: 1, languages_code: { code: 'de', $__meta: { onlyIf: {} } } },
+				],
+				update: [],
+				delete: [],
+			},
 		});
 
-		expect(resolve([authorUnavailable], ['theirs'], input() as any).edits).toEqual({ title: 'Mine' });
+		const expected = {
+			translations: {
+				create: [{ articles_id: 1, languages_code: { code: 'de', $__meta: { onlyIf: {} } } }],
+				update: [],
+				delete: [],
+			},
+		};
+
+		expect(resolve([languageUnavailable], ['mine'], input() as any).edits).toEqual(expected);
+		expect(resolve([languageUnavailable], ['theirs'], input() as any).edits).toEqual(expected);
 	});
 
 	test('does not change the passed edits', () => {

@@ -96,6 +96,12 @@ const relationO2M: RelationO2M = {
 	type: 'o2m',
 };
 
+// Removing an item from the list deletes it
+const relationO2MDelete: RelationO2M = {
+	...relationO2M,
+	relation: { ...relationO2M.relation, meta: { one_deselect_action: 'delete' } as any },
+};
+
 const workerData: Record<string, any>[] = [
 	{ id: 1, name: 'test', facility: 1 },
 	{ id: 2, name: 'test2', facility: 1 },
@@ -519,6 +525,34 @@ describe('edit conflict base hashes', () => {
 		] as unknown as Relation[];
 	});
 
+	test('checks that a selected item still exists (o2m)', async () => {
+		const wrapper = mount(TestComponent, {
+			props: { relation: relationO2M, value: [], id: 1 },
+			global: detectConflicts,
+		});
+
+		await flushPromises();
+
+		wrapper.vm.select([5]);
+
+		expect(wrapper.vm.value.update).toEqual([{ id: 5, facility: 1, $__meta: { onlyIf: {} } }]);
+	});
+
+	test('checks that a selected item still exists (m2m)', async () => {
+		const wrapper = mount(TestComponent, {
+			props: { relation: relationTranslations, value: [], id: 1 },
+			global: detectConflicts,
+		});
+
+		await flushPromises();
+
+		wrapper.vm.select(['fr']);
+
+		expect(wrapper.vm.value.create).toEqual([
+			{ articles_id: 1, languages_code: { code: 'fr', $__meta: { onlyIf: {} } } },
+		]);
+	});
+
 	test('hashes the foreign key of the junction field of translations', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationTranslations, value: [], id: 1 },
@@ -640,7 +674,7 @@ describe('edit conflict base hashes', () => {
 
 	test('stages the removal of a loaded item that was edited', async () => {
 		const wrapper = mount(TestComponent, {
-			props: { relation: relationO2M, value: [], id: 1 },
+			props: { relation: relationO2MDelete, value: [], id: 1 },
 			global: detectConflicts,
 		});
 
@@ -728,9 +762,22 @@ describe('edit conflict base hashes', () => {
 		]);
 	});
 
-	test('adds the hashes of the loaded values when deleting an item, and drops them on undo', async () => {
+	test('does not add conditions when removing an item only unlinks it', async () => {
 		const wrapper = mount(TestComponent, {
 			props: { relation: relationO2M, value: [], id: 1 },
+			global: detectConflicts,
+		});
+
+		await flushPromises();
+
+		wrapper.vm.remove({ id: 2 });
+
+		expect(wrapper.vm.value).toEqual({ create: [], update: [], delete: [2] });
+	});
+
+	test('adds the hashes of the loaded values when deleting an item, and drops them on undo', async () => {
+		const wrapper = mount(TestComponent, {
+			props: { relation: relationO2MDelete, value: [], id: 1 },
 			global: detectConflicts,
 		});
 

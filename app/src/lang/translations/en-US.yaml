@@ -1413,12 +1413,13 @@ edit_conflicts:
   mine: My version
   keep_theirs: Keep their version
   keep_mine: Keep my version
+  relinked: Someone else linked this to another item.
   item_deleted: This item was deleted by someone else. Your changes can't be saved to it.
   item_unavailable: This item was deleted, or you're no longer allowed to access it. Your changes can't be saved to it.
-  nested_deleted: Someone else deleted this item while you were editing it.
-  nested_unavailable: This item was deleted, or you're no longer allowed to access it.
-  restore_mine: Restore it with my changes
-  discard_mine: Discard my changes
+  not_saved: Changes that won't be saved
+  nested_gone: >-
+    Someone else deleted these items or removed them from where you edited them, or you're no longer allowed to access
+    them. Your changes to them won't be saved, the rest will be.
   delete_changed: You deleted this item, but someone else changed it in the meantime.
   delete_deleted: Someone else already deleted this item. It's removed from your changes.
   delete_unavailable: >-

@@ -88,7 +88,7 @@ import { usePermissions } from '@/composables/use-permissions';
 import { useTemplateData } from '@/composables/use-template-data';
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
-import { useDetectConflicts, withOnlyIf } from '@/utils/edit-conflicts';
+import { getLoadedValuesKey, useDetectConflicts, useLoadedValues, withOnlyIf } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { validateItemConditions } from '@/utils/validate-item-conditions';
 import { useCollection } from '@wbce-d9/composables';
@@ -131,6 +131,7 @@ const emit = defineEmits(['update:active', 'input']);
 // Add the conditions for detecting conflicting changes to the edits, based on the values loaded here. Only when
 // the edits end up in the save of a page that shows the reported conflicts.
 const detectConflicts = useDetectConflicts();
+const loadedValues = useLoadedValues();
 
 const { t, te } = useI18n();
 
@@ -442,11 +443,19 @@ function useActions() {
 
 		if (props.primaryKey !== '+') {
 			result = withOnlyIf(props.collection, initialValues.value, result);
+
+			// Shown when the item is gone
+			loadedValues?.set(getLoadedValuesKey(props.collection, props.primaryKey), initialValues.value);
 		}
 
 		const junctionField = props.junctionField;
 		const originalRelated = junctionField ? initialValues.value[junctionField] : null;
 		const relatedKeyField = relatedPrimaryKeyField.value?.field;
+
+		// The related item is shown too when it is gone
+		if (relatedCollection.value && isPlainObject(originalRelated) && props.relatedPrimaryKey !== '+') {
+			loadedValues?.set(getLoadedValuesKey(relatedCollection.value, props.relatedPrimaryKey), originalRelated);
+		}
 
 		if (
 			junctionField &&

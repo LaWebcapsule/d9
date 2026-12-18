@@ -80,14 +80,15 @@ import { RelationQuerySingle, useRelationSingle } from '@/composables/use-relati
 import { useRelationM2O } from '@/composables/use-relation-m2o';
 import { useCollectionsStore } from '@/stores/collections';
 import { adjustFieldsForDisplays } from '@/utils/adjust-fields-for-displays';
+import { META_KEY, getLoadedValuesKey, useDetectConflicts, useLoadedValues } from '@/utils/edit-conflicts';
 import { parseFilter } from '@/utils/parse-filter';
 import DrawerCollection from '@/views/private/components/drawer-collection.vue';
 import DrawerItem from '@/views/private/components/drawer-item.vue';
 import { Filter } from '@wbce-d9/types';
 import { deepMap, getFieldsFromTemplate } from '@wbce-d9/utils';
-import { get } from 'lodash';
+import { get, omit } from 'lodash';
 import { render } from 'micromustache';
-import { computed, inject, ref, toRefs } from 'vue';
+import { computed, inject, ref, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRelationPermissionsM2O } from '@/composables/use-relation-permissions';
 
@@ -172,6 +173,19 @@ const query = computed<RelationQuerySingle>(() => ({
 
 const { update, remove, displayItem, loading } = useRelationSingle(value, query, relationInfo);
 const { createAllowed, updateAllowed } = useRelationPermissionsM2O(relationInfo);
+const detectConflicts = useDetectConflicts();
+const loadedValues = useLoadedValues();
+
+// Shown in the conflicts drawer when the item is gone. The values of an item opened to edit it are kept.
+watch(displayItem, (item) => {
+	const pkField = relationInfo.value?.relatedPrimaryKeyField.field;
+	const relatedCollection = relationInfo.value?.relatedCollection.collection;
+	const key = pkField ? item?.[pkField] : null;
+	if (!loadedValues || !relatedCollection || key === null || key === undefined) return;
+
+	const loadedKey = getLoadedValuesKey(relatedCollection, key);
+	if (!loadedValues.has(loadedKey)) loadedValues.set(loadedKey, omit(item, META_KEY));
+});
 
 const currentPrimaryKey = computed<string | number>(() => {
 	if (!displayItem.value || !props.value || !relationInfo.value) return '+';
@@ -224,10 +238,19 @@ function onSelection(selection: (number | string)[]) {
 	if (selection.length === 0) {
 		remove();
 	} else {
-		update(selection[0]);
+		update(withExistsCondition(selection[0]!));
 	}
 
 	selectModalActive.value = false;
+}
+
+// The selected item can be deleted by someone else before the save: an empty condition makes the API report it as
+// a conflict, instead of failing on the foreign key
+function withExistsCondition(key: number | string) {
+	const pkField = relationInfo.value?.relatedPrimaryKeyField.field;
+	if (!detectConflicts || !pkField) return key;
+
+	return { [pkField]: key, [META_KEY]: { onlyIf: {} } };
 }
 </script>
 
