@@ -111,7 +111,7 @@ export default async function getASTFromQuery(
 		parentCollection: string,
 		fields: string[] | null,
 		levelQuery: ASTQuery,
-		deep?: Record<string, any>
+		deep: Record<string, any>
 	) {
 		if (!fields) return [];
 
@@ -238,14 +238,15 @@ export default async function getASTFromQuery(
 				};
 
 				for (const relatedCollection of allowedCollections) {
-					const deepQuery = getDeepQuery(deep?.[`${fieldKey}:${relatedCollection}`] || {});
+					const collectionDeep = deep[`${fieldKey}:${relatedCollection}`] || {};
+					const deepQuery = getDeepQuery(collectionDeep);
 					const collectionQuery = formatSearch(relatedCollection, deepQuery);
 
 					child.children[relatedCollection] = await parseFields(
 						relatedCollection,
 						Array.isArray(nestedFields) ? nestedFields : (nestedFields as anyNested)[relatedCollection] || [],
 						collectionQuery,
-						deep?.[`${fieldKey}:${relatedCollection}`]
+						collectionDeep
 					);
 
 					child.query[relatedCollection] = collectionQuery;
@@ -257,7 +258,8 @@ export default async function getASTFromQuery(
 					continue;
 				}
 
-				const deepQuery = getDeepQuery(deep?.[fieldKey] || {});
+				const relationDeep = deep[fieldKey] || {};
+				const deepQuery = getDeepQuery(relationDeep);
 				const relationQuery = formatSearch(relatedCollection, deepQuery);
 
 				child = {
@@ -268,12 +270,7 @@ export default async function getASTFromQuery(
 					relatedKey: schema.collections[relatedCollection]!.primary,
 					relation: relation,
 					query: relationQuery,
-					children: await parseFields(
-						relatedCollection,
-						nestedFields as string[],
-						relationQuery,
-						deep?.[fieldKey] || {}
-					),
+					children: await parseFields(relatedCollection, nestedFields as string[], relationQuery, relationDeep),
 				};
 
 				if (relationType === 'o2m' && !child!.query.sort) {
