@@ -90,28 +90,32 @@ export default async function getASTFromQuery(
 		delete query.sort;
 	}
 
-	const children = await parseFields(collection, fields, query.alias ?? {}, deep);
+	const rootQuery = formatSearch(collection, query);
+
+	const children = await parseFields(collection, fields, rootQuery, deep);
 
 	const ast: AST = {
 		type: 'root',
 		name: collection,
-		query: formatSearch(collection, query),
+		query: rootQuery,
 		children,
 	};
 
 	return ast;
 
 	/**
-	 * `alias` is the alias map of the level being parsed: the query's for the root fields, the `_alias` of the relation's
-	 * `deep` for the fields of a related collection
+	 * `levelQuery` is the query of the node of this level. Its aliases name the fields here and are the ones runAST masks
+	 * with, so they have to be read from that very object
 	 */
 	async function parseFields(
 		parentCollection: string,
 		fields: string[] | null,
-		alias: Record<string, string>,
+		levelQuery: ASTQuery,
 		deep?: Record<string, any>
 	) {
 		if (!fields) return [];
+
+		const alias = levelQuery.alias ?? {};
 
 		fields = await convertWildcards(parentCollection, fields, alias);
 
@@ -236,15 +240,16 @@ export default async function getASTFromQuery(
 
 				for (const relatedCollection of allowedCollections) {
 					const deepQuery = getDeepQuery(deep?.[`${fieldKey}:${relatedCollection}`] || {});
+					const collectionQuery = formatSearch(relatedCollection, deepQuery);
 
 					child.children[relatedCollection] = await parseFields(
 						relatedCollection,
 						Array.isArray(nestedFields) ? nestedFields : (nestedFields as anyNested)[relatedCollection] || [],
-						deepQuery['alias'] ?? {},
+						collectionQuery,
 						deep?.[`${fieldKey}:${relatedCollection}`]
 					);
 
-					child.query[relatedCollection] = formatSearch(relatedCollection, deepQuery);
+					child.query[relatedCollection] = collectionQuery;
 
 					child.relatedKey[relatedCollection] = schema.collections[relatedCollection]!.primary;
 				}
@@ -254,6 +259,7 @@ export default async function getASTFromQuery(
 				}
 
 				const deepQuery = getDeepQuery(deep?.[fieldKey] || {});
+				const relationQuery = formatSearch(relatedCollection, deepQuery);
 
 				child = {
 					type: relationType,
@@ -262,11 +268,11 @@ export default async function getASTFromQuery(
 					parentKey: schema.collections[parentCollection]!.primary,
 					relatedKey: schema.collections[relatedCollection]!.primary,
 					relation: relation,
-					query: formatSearch(relatedCollection, deepQuery),
+					query: relationQuery,
 					children: await parseFields(
 						relatedCollection,
 						nestedFields as string[],
-						deepQuery['alias'] ?? {},
+						relationQuery,
 						deep?.[fieldKey] || {}
 					),
 				};
