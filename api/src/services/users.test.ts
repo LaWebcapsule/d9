@@ -599,6 +599,35 @@ describe('Integration Tests', () => {
 
 				expect(checkRemainingAdminExistenceSpy).toBeCalledTimes(1);
 			});
+
+			it('should keep the sender of notifications when the delete is refused', async () => {
+				const service = new UsersService({
+					knex: db,
+					schema: testSchema,
+					accountability: { role: 'test', admin: false, permissions: [] },
+				});
+
+				await expect(service.deleteMany([1])).rejects.toBeInstanceOf(ForbiddenException);
+
+				expect(tracker.history.all.every((q) => q.method === 'select')).toBe(true);
+			});
+
+			it('should clear the sender of notifications and delete the user in one committed transaction', async () => {
+				const service = new UsersService({
+					knex: db,
+					schema: testSchema,
+					accountability: { role: 'admin', admin: true },
+				});
+
+				await expect(service.deleteMany([1])).resolves.toEqual([1]);
+
+				const transaction = tracker.history.transactions.find((trx) =>
+					trx.queries.some((q) => q.sql.startsWith('update "directus_notifications"'))
+				);
+
+				expect(transaction?.state).toBe('committed');
+				expect(transaction?.queries.some((q) => q.sql.startsWith('delete from "directus_users"'))).toBe(true);
+			});
 		});
 
 		describe('deleteByQuery', () => {
