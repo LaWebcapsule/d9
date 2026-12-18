@@ -4,13 +4,14 @@ import { RelationM2M } from '@/composables/use-relation-m2m';
 import { RelationO2M } from '@/composables/use-relation-o2m';
 import {
 	META_KEY,
+	existsCondition,
 	getDeleteKey,
-	getLoadedValuesKey,
 	getOnlyIf,
 	useDetectConflicts,
 	useLoadedValues,
 	withDeleteConditions,
 	withOnlyIf,
+	withRelatedOnlyIf,
 } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { Filter, Item } from '@wbce-d9/types';
@@ -123,10 +124,7 @@ export function useRelationMultiple(
 	const displayItems = computed(() => {
 		if (!relation.value) return [];
 
-		const targetPKField =
-			relation.value.type === 'o2m'
-				? relation.value.relatedPrimaryKeyField.field
-				: relation.value.junctionPrimaryKeyField.field;
+		const targetPKField = getTargetPKField(relation.value);
 
 		const items: DisplayItem[] = fetchedItems.value.map((item: Record<string, any>) => {
 			const editsIndex = _value.value.update.findIndex(
@@ -254,10 +252,7 @@ export function useRelationMultiple(
 		function remove(...items: DisplayItem[]) {
 			if (!relation.value) return;
 
-			const pkField =
-				relation.value.type === 'o2m'
-					? relation.value.relatedPrimaryKeyField.field
-					: relation.value.junctionPrimaryKeyField.field;
+			const pkField = getTargetPKField(relation.value);
 
 			for (const item of items) {
 				if (item.$type === undefined || item.$index === undefined) {
@@ -282,9 +277,9 @@ export function useRelationMultiple(
 			const info = relation.value;
 			if (!info) return;
 
-			// The selected item can be deleted by someone else before the save: an empty condition makes the API check
-			// that it still exists, instead of updating nothing (o2m) or creating it again (m2m, m2a)
-			const existsCondition = detectConflicts ? { [META_KEY]: { onlyIf: {} } } : {};
+			// The selected item can be deleted by someone else before the save: the API checks that it still exists,
+			// instead of updating nothing (o2m) or creating it again (m2m, m2a)
+			const exists = () => (detectConflicts ? existsCondition() : {});
 
 			const selected = items.map((item) => {
 				switch (info.type) {
@@ -292,14 +287,14 @@ export function useRelationMultiple(
 						return {
 							[info.reverseJunctionField.field]: itemId.value,
 							[info.relatedPrimaryKeyField.field]: item,
-							...existsCondition,
+							...exists(),
 						};
 					case 'm2m':
 						return {
 							[info.reverseJunctionField.field]: itemId.value,
 							[info.junctionField.field]: {
 								[info.relatedPrimaryKeyField.field]: item,
-								...existsCondition,
+								...exists(),
 							},
 						};
 
@@ -311,7 +306,7 @@ export function useRelationMultiple(
 							[info.collectionField.field]: collection,
 							[info.junctionField.field]: {
 								[info.relationPrimaryKeyFields[collection].field]: item,
-								...existsCondition,
+								...exists(),
 							},
 						};
 					}
@@ -338,14 +333,9 @@ export function useRelationMultiple(
 			// is checked.
 			if (info.type !== 'o2m' || info.relation.meta?.one_deselect_action !== 'delete') return key;
 
-			const fetchedItem = getFetchedItem(key);
-			const parentField = info.reverseJunctionField.field;
-
 			// With the link to this item, removing an item someone else linked to another item is a conflict too
-			const original =
-				fetchedItem && loadedParentKeys.has(String(key))
-					? { ...fetchedItem, [parentField]: loadedParentKeys.get(String(key)) }
-					: fetchedItem;
+			const fetchedItem = getFetchedItem(key);
+			const original = fetchedItem && { ...fetchedItem, ...getLoadedParentLink(info, key) };
 
 			return withDeleteConditions(getTargetCollection(info), getTargetPKField(info), original, key);
 		}
@@ -369,11 +359,8 @@ export function useRelationMultiple(
 			const parentField = info.reverseJunctionField.field;
 
 			if (!(parentField in entry)) {
-				const key = String(entry[getTargetPKField(info)]);
-
-				const parentCondition = loadedParentKeys.has(key)
-					? getOnlyIf(getTargetCollection(info), { [parentField]: loadedParentKeys.get(key) }, [parentField])
-					: {};
+				const parentLink = getLoadedParentLink(info, entry[getTargetPKField(info)]);
+				const parentCondition = getOnlyIf(getTargetCollection(info), parentLink, [parentField]);
 
 				if (Object.keys(parentCondition).length > 0) {
 					result[META_KEY] = { onlyIf: { ...result[META_KEY]?.onlyIf, ...parentCondition } };
@@ -389,21 +376,8 @@ export function useRelationMultiple(
 						? info.relatedCollection.collection
 						: result[info.collectionField.field] ?? original[info.collectionField.field];
 
-				const relatedPKField =
-					info.type === 'm2m'
-						? info.relatedPrimaryKeyField.field
-						: relatedCollection && info.relationPrimaryKeyFields[relatedCollection]?.field;
-
-				if (isPlainObject(related) && relatedCollection && relatedPKField) {
-					// Only the values of the same related item are the base of the edits
-					const originalRelated = original[junctionField];
-
-					const isSameItem =
-						isPlainObject(originalRelated) &&
-						related[relatedPKField] !== undefined &&
-						related[relatedPKField] === originalRelated[relatedPKField];
-
-					result[junctionField] = withOnlyIf(relatedCollection, isSameItem ? originalRelated : {}, related);
+				if (isPlainObject(related) && relatedCollection) {
+					result[junctionField] = withRelatedOnlyIf(relatedCollection, original[junctionField], related);
 				}
 			}
 
@@ -417,6 +391,12 @@ export function useRelationMultiple(
 
 	function getTargetPKField(info: RelationM2A | RelationM2M | RelationO2M) {
 		return info.type === 'o2m' ? info.relatedPrimaryKeyField.field : info.junctionPrimaryKeyField.field;
+	}
+
+	/** The link of a loaded item to this item, empty when it isn't known */
+	function getLoadedParentLink(info: RelationM2A | RelationM2M | RelationO2M, key: unknown): Record<string, unknown> {
+		const id = String(key);
+		return loadedParentKeys.has(id) ? { [info.reverseJunctionField.field]: loadedParentKeys.get(id) } : {};
 	}
 
 	function getFetchedItem(key: string | number | undefined) {
@@ -549,24 +529,9 @@ export function useRelationMultiple(
 			return;
 		}
 
-		let targetCollection: string;
-		let targetPKField: string;
+		const targetCollection = getTargetCollection(relation.value);
+		const targetPKField = getTargetPKField(relation.value);
 		const reverseJunctionField = relation.value.reverseJunctionField.field;
-
-		switch (relation.value.type) {
-			case 'm2a':
-				targetCollection = relation.value.junctionCollection.collection;
-				targetPKField = relation.value.junctionPrimaryKeyField.field;
-				break;
-			case 'm2m':
-				targetCollection = relation.value.junctionCollection.collection;
-				targetPKField = relation.value.junctionPrimaryKeyField.field;
-				break;
-			case 'o2m':
-				targetCollection = relation.value.relatedCollection.collection;
-				targetPKField = relation.value.relatedPrimaryKeyField.field;
-				break;
-		}
 
 		const filter: Filter = { _and: [{ [reverseJunctionField]: itemId.value } as Filter] };
 
@@ -622,35 +587,29 @@ export function useRelationMultiple(
 			if (!loadedValues || !info) return;
 
 			for (const item of items) {
-				const related = info.type === 'o2m' ? item : item[info.junctionField.field];
-
-				const collection = info.type === 'm2a' ? item[info.collectionField.field] : info.relatedCollection.collection;
-
-				const primaryKeyField =
-					info.type === 'm2a' ? info.relationPrimaryKeyFields[collection]?.field : info.relatedPrimaryKeyField.field;
-
-				const key = primaryKeyField ? related?.[primaryKeyField] : undefined;
-				if (key === undefined || key === null) continue;
-
-				const loadedKey = getLoadedValuesKey(collection, key);
-				if (!loadedValues.has(loadedKey)) loadedValues.set(loadedKey, related);
+				const { collection, related, key } = getSelectedRelated(info, item);
+				if (key !== undefined && key !== null) loadedValues.setIfMissing(collection, key, related);
 			}
 		});
 
 		return { fetchedSelectItems, selected, isItemSelected, selectedOnPage };
 
 		function getRelatedIDs(item: DisplayItem): string | number | undefined {
-			switch (relation.value?.type) {
-				case 'o2m':
-					return item[relation.value.relatedPrimaryKeyField.field];
-				case 'm2m':
-					return item[relation.value.junctionField.field][relation.value.relatedPrimaryKeyField.field];
+			return relation.value ? getSelectedRelated(relation.value, item).key : undefined;
+		}
 
-				case 'm2a': {
-					const collection = item[relation.value.collectionField.field];
-					return item[relation.value.junctionField.field][relation.value.relationPrimaryKeyFields[collection].field];
-				}
-			}
+		/** The item a selected item of the list links to, with its collection */
+		function getSelectedRelated(info: RelationM2A | RelationM2M | RelationO2M, item: Record<string, any>) {
+			const collection: string =
+				info.type === 'm2a' ? item[info.collectionField.field] : info.relatedCollection.collection;
+
+			const primaryKeyField =
+				info.type === 'm2a' ? info.relationPrimaryKeyFields[collection]?.field : info.relatedPrimaryKeyField.field;
+
+			const related = info.type === 'o2m' ? item : item[info.junctionField.field];
+			const key: string | number | undefined = primaryKeyField ? related?.[primaryKeyField] : undefined;
+
+			return { collection, related, key };
 		}
 
 		function isItemSelected(item: DisplayItem) {
@@ -809,13 +768,14 @@ export function useRelationMultiple(
 
 			if (relation.value?.type === 'o2m') {
 				return topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.relatedPrimaryKeyField.field;
-			} else if (relation.value?.type === 'm2m') {
-				if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
+			}
 
-				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter(
-					(key) => !key.startsWith('$')
-				);
+			if (!relation.value) return false;
+			if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
 
+			const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter((key) => !key.startsWith('$'));
+
+			if (relation.value.type === 'm2m') {
 				return (
 					topLevelKeys.length === 2 &&
 					topLevelKeys.includes(relation.value.junctionField.field) &&
@@ -823,31 +783,23 @@ export function useRelationMultiple(
 					deepLevelKeys.length === 1 &&
 					deepLevelKeys[0] === relation.value.relatedPrimaryKeyField.field
 				);
-			} else if (relation.value?.type === 'm2a') {
-				if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
-
-				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter(
-					(key) => !key.startsWith('$')
-				);
-
-				if (
-					topLevelKeys.length === 2 &&
-					topLevelKeys.includes(relation.value.junctionField.field) &&
-					topLevelKeys.includes(relation.value.junctionPrimaryKeyField.field) &&
-					deepLevelKeys.length === 1
-				)
-					return true;
-
-				return (
-					topLevelKeys.length === 3 &&
-					topLevelKeys.includes(relation.value.junctionField.field) &&
-					topLevelKeys.includes(relation.value.junctionPrimaryKeyField.field) &&
-					topLevelKeys.includes(relation.value.collectionField.field) &&
-					deepLevelKeys.length === 1
-				);
 			}
 
-			return false;
+			if (
+				topLevelKeys.length === 2 &&
+				topLevelKeys.includes(relation.value.junctionField.field) &&
+				topLevelKeys.includes(relation.value.junctionPrimaryKeyField.field) &&
+				deepLevelKeys.length === 1
+			)
+				return true;
+
+			return (
+				topLevelKeys.length === 3 &&
+				topLevelKeys.includes(relation.value.junctionField.field) &&
+				topLevelKeys.includes(relation.value.junctionPrimaryKeyField.field) &&
+				topLevelKeys.includes(relation.value.collectionField.field) &&
+				deepLevelKeys.length === 1
+			);
 		}
 
 		function isLocalItem(item: DisplayItem) {

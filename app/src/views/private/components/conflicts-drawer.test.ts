@@ -390,7 +390,7 @@ describe('unavailable items', () => {
 		// The page that shows the conflicts keeps the values the item drawers loaded
 		const Page = defineComponent({
 			setup() {
-				provideDetectConflicts(true).set('comments:7', { id: 7, text: 'As loaded' });
+				provideDetectConflicts(true).set('comments', 7, { id: 7, text: 'As loaded' });
 
 				return () => h(ConflictsDrawer, { active: true, collection: 'articles', primaryKey: 1, edits, conflicts });
 			},
@@ -447,7 +447,7 @@ describe('unavailable items', () => {
 
 		const Page = defineComponent({
 			setup() {
-				provideDetectConflicts(true).set('comments:7', { id: 7, text: 'As loaded' });
+				provideDetectConflicts(true).set('comments', 7, { id: 7, text: 'As loaded' });
 
 				return () => h(ConflictsDrawer, { active: true, collection: 'articles', primaryKey: 1, edits, conflicts });
 			},

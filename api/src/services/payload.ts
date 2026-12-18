@@ -10,7 +10,7 @@ import { parse as wktToGeoJSON } from 'wellknown';
 import type { Helpers } from '../database/helpers/index.js';
 import { getHelpers } from '../database/helpers/index.js';
 import getDatabase from '../database/index.js';
-import { ConflictException, ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
+import { ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
 import type {
 	AbstractServiceOptions,
 	ActionEventParams,
@@ -25,6 +25,7 @@ import {
 	extractDeleteConditions,
 	extractOnlyIf,
 	isUnavailable,
+	reportConflicts,
 } from '../utils/conflicts.js';
 import { generateHash } from '../utils/generate-hash.js';
 import { ItemsService } from './items.js';
@@ -434,9 +435,69 @@ export class PayloadService {
 			emitEvents: opts?.emitEvents,
 		});
 
-		if (conflicts.length === 0) return;
-		if (!opts?.conflicts) throw new ConflictException(conflicts);
-		opts.conflicts.push(...conflicts);
+		reportConflicts(conflicts, opts);
+	}
+
+	/** The options of the mutations of nested items: their revisions and action events are collected by this level */
+	private getNestedMutationOptions(
+		opts: MutationOptions | undefined,
+		nestedActionEvents: ActionEventParams[],
+		revisions?: PrimaryKey[]
+	): MutationOptions {
+		return {
+			...(revisions && { onRevisionCreate: (pk: PrimaryKey) => revisions.push(pk) }),
+			bypassEmitAction: (params) =>
+				opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
+			emitEvents: opts?.emitEvents,
+			mutationTracker: opts?.mutationTracker,
+			conflicts: opts?.conflicts,
+		};
+	}
+
+	/**
+	 * Save the related item of a many-to-one or any-to-one field. `null` when it is gone: its conflict is recorded and
+	 * the field is left out, so the save goes on and the 409 lists every conflict
+	 */
+	private async saveRelatedItem(
+		collection: string,
+		record: Partial<Item>,
+		opts: MutationOptions | undefined,
+		revisions: PrimaryKey[],
+		nestedActionEvents: ActionEventParams[]
+	): Promise<PrimaryKey | null> {
+		const primaryKeyField = this.schema.collections[collection]!.primary;
+
+		const itemsService = new ItemsService(collection, {
+			accountability: this.accountability,
+			knex: this.knex,
+			schema: this.schema,
+		});
+
+		const hasPrimaryKey = primaryKeyField in record;
+		let primaryKey: PrimaryKey = record[primaryKeyField];
+
+		const exists =
+			hasPrimaryKey &&
+			!!(await this.knex
+				.select(primaryKeyField)
+				.from(collection)
+				.where({ [primaryKeyField]: primaryKey })
+				.first());
+
+		const nestedOpts = this.getNestedMutationOptions(opts, nestedActionEvents, revisions);
+
+		// Conditions only apply to existing items: an item that is gone is reported, not created again
+		if (exists || (hasPrimaryKey && META_KEY in record)) {
+			if (Object.keys(omit(record, primaryKeyField, META_KEY)).length > 0) {
+				await itemsService.updateOne(primaryKey, record, nestedOpts);
+			} else if (META_KEY in record) {
+				await this.checkLinkConditions(collection, primaryKey, record, opts);
+			}
+		} else {
+			primaryKey = await itemsService.createOne(record, nestedOpts);
+		}
+
+		return isUnavailable(opts?.conflicts, collection, primaryKey) ? null : primaryKey;
 	}
 
 	/**
@@ -481,59 +542,19 @@ export class PayloadService {
 				);
 			}
 
-			const itemsService = new ItemsService(relatedCollection, {
-				accountability: this.accountability,
-				knex: this.knex,
-				schema: this.schema,
-			});
-
-			const relatedPrimary = this.schema.collections[relatedCollection]!.primary;
 			const relatedRecord: Partial<Item> = payload[relation.field];
 
 			if (['string', 'number'].includes(typeof relatedRecord)) continue;
 
-			const hasPrimaryKey = relatedPrimary in relatedRecord;
+			const relatedPrimaryKey = await this.saveRelatedItem(
+				relatedCollection,
+				relatedRecord,
+				opts,
+				revisions,
+				nestedActionEvents
+			);
 
-			let relatedPrimaryKey: PrimaryKey = relatedRecord[relatedPrimary];
-
-			const exists =
-				hasPrimaryKey &&
-				!!(await this.knex
-					.select(relatedPrimary)
-					.from(relatedCollection)
-					.where({ [relatedPrimary]: relatedPrimaryKey })
-					.first());
-
-			// Conditions only apply to existing items: an item that is gone is reported, not created again
-			if (exists || (hasPrimaryKey && META_KEY in relatedRecord)) {
-				const fieldsToUpdate = omit(relatedRecord, relatedPrimary, META_KEY);
-
-				if (Object.keys(fieldsToUpdate).length > 0) {
-					await itemsService.updateOne(relatedPrimaryKey, relatedRecord, {
-						onRevisionCreate: (pk) => revisions.push(pk),
-						bypassEmitAction: (params) =>
-							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-						emitEvents: opts?.emitEvents,
-						mutationTracker: opts?.mutationTracker,
-						conflicts: opts?.conflicts,
-					});
-				} else if (META_KEY in relatedRecord) {
-					await this.checkLinkConditions(relatedCollection, relatedPrimaryKey, relatedRecord, opts);
-				}
-			} else {
-				relatedPrimaryKey = await itemsService.createOne(relatedRecord, {
-					onRevisionCreate: (pk) => revisions.push(pk),
-					bypassEmitAction: (params) =>
-						opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-					emitEvents: opts?.emitEvents,
-					mutationTracker: opts?.mutationTracker,
-					conflicts: opts?.conflicts,
-				});
-			}
-
-			// The item is gone and its conflict is already recorded. Leave the field out instead of failing on it, so
-			// the save goes on and the 409 lists every conflict, not only this one
-			if (isUnavailable(opts?.conflicts, relatedCollection, relatedPrimaryKey)) {
+			if (relatedPrimaryKey === null) {
 				delete payload[relation.field];
 				continue;
 			}
@@ -572,61 +593,20 @@ export class PayloadService {
 		for (const relation of relationsToProcess) {
 			// If no "one collection" exists, this is a A2O, not a M2O
 			if (!relation.related_collection) continue;
-			const relatedPrimaryKeyField = this.schema.collections[relation.related_collection]!.primary;
-
-			// Items service to the related collection
-			const itemsService = new ItemsService(relation.related_collection, {
-				accountability: this.accountability,
-				knex: this.knex,
-				schema: this.schema,
-			});
 
 			const relatedRecord: Partial<Item> = payload[relation.field];
 
 			if (['string', 'number'].includes(typeof relatedRecord)) continue;
 
-			const hasPrimaryKey = relatedPrimaryKeyField in relatedRecord;
+			const relatedPrimaryKey = await this.saveRelatedItem(
+				relation.related_collection,
+				relatedRecord,
+				opts,
+				revisions,
+				nestedActionEvents
+			);
 
-			let relatedPrimaryKey: PrimaryKey = relatedRecord[relatedPrimaryKeyField];
-
-			const exists =
-				hasPrimaryKey &&
-				!!(await this.knex
-					.select(relatedPrimaryKeyField)
-					.from(relation.related_collection)
-					.where({ [relatedPrimaryKeyField]: relatedPrimaryKey })
-					.first());
-
-			// Conditions only apply to existing items: an item that is gone is reported, not created again
-			if (exists || (hasPrimaryKey && META_KEY in relatedRecord)) {
-				const fieldsToUpdate = omit(relatedRecord, relatedPrimaryKeyField, META_KEY);
-
-				if (Object.keys(fieldsToUpdate).length > 0) {
-					await itemsService.updateOne(relatedPrimaryKey, relatedRecord, {
-						onRevisionCreate: (pk) => revisions.push(pk),
-						bypassEmitAction: (params) =>
-							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-						emitEvents: opts?.emitEvents,
-						mutationTracker: opts?.mutationTracker,
-						conflicts: opts?.conflicts,
-					});
-				} else if (META_KEY in relatedRecord) {
-					await this.checkLinkConditions(relation.related_collection, relatedPrimaryKey, relatedRecord, opts);
-				}
-			} else {
-				relatedPrimaryKey = await itemsService.createOne(relatedRecord, {
-					onRevisionCreate: (pk) => revisions.push(pk),
-					bypassEmitAction: (params) =>
-						opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-					emitEvents: opts?.emitEvents,
-					mutationTracker: opts?.mutationTracker,
-					conflicts: opts?.conflicts,
-				});
-			}
-
-			// The item is gone and its conflict is already recorded. Leave the field out instead of failing on it, so
-			// the save goes on and the 409 lists every conflict, not only this one
-			if (isUnavailable(opts?.conflicts, relation.related_collection, relatedPrimaryKey)) {
+			if (relatedPrimaryKey === null) {
 				delete payload[relation.field];
 				continue;
 			}
@@ -754,14 +734,10 @@ export class PayloadService {
 				}
 
 				savedPrimaryKeys.push(
-					...(await itemsService.upsertMany(recordsToUpsert, {
-						onRevisionCreate: (pk) => revisions.push(pk),
-						bypassEmitAction: (params) =>
-							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-						emitEvents: opts?.emitEvents,
-						mutationTracker: opts?.mutationTracker,
-						conflicts: opts?.conflicts,
-					}))
+					...(await itemsService.upsertMany(
+						recordsToUpsert,
+						this.getNestedMutationOptions(opts, nestedActionEvents, revisions)
+					))
 				);
 
 				const query: Query = {
@@ -785,25 +761,12 @@ export class PayloadService {
 				// Nullify all related items that aren't included in the current payload
 				if (relation.meta.one_deselect_action === 'delete') {
 					// There's no revision for a deletion
-					await itemsService.deleteByQuery(query, {
-						bypassEmitAction: (params) =>
-							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-						emitEvents: opts?.emitEvents,
-						mutationTracker: opts?.mutationTracker,
-						conflicts: opts?.conflicts,
-					});
+					await itemsService.deleteByQuery(query, this.getNestedMutationOptions(opts, nestedActionEvents));
 				} else {
 					await itemsService.updateByQuery(
 						query,
 						{ [relation.field]: null },
-						{
-							onRevisionCreate: (pk) => revisions.push(pk),
-							bypassEmitAction: (params) =>
-								opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-							emitEvents: opts?.emitEvents,
-							mutationTracker: opts?.mutationTracker,
-							conflicts: opts?.conflicts,
-						}
+						this.getNestedMutationOptions(opts, nestedActionEvents, revisions)
 					);
 				}
 			}
@@ -846,14 +809,10 @@ export class PayloadService {
 						}));
 					}
 
-					await itemsService.createMany(createPayload, {
-						onRevisionCreate: (pk) => revisions.push(pk),
-						bypassEmitAction: (params) =>
-							opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-						emitEvents: opts?.emitEvents,
-						mutationTracker: opts?.mutationTracker,
-						conflicts: opts?.conflicts,
-					});
+					await itemsService.createMany(
+						createPayload,
+						this.getNestedMutationOptions(opts, nestedActionEvents, revisions)
+					);
 				}
 
 				if (alterations.update) {
@@ -862,14 +821,11 @@ export class PayloadService {
 					for (const item of alterations.update) {
 						const attachedItem = await attachToParent(item);
 
-						await itemsService.updateOne(attachedItem[primaryKeyField], attachedItem, {
-							onRevisionCreate: (pk) => revisions.push(pk),
-							bypassEmitAction: (params) =>
-								opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-							emitEvents: opts?.emitEvents,
-							mutationTracker: opts?.mutationTracker,
-							conflicts: opts?.conflicts,
-						});
+						await itemsService.updateOne(
+							attachedItem[primaryKeyField],
+							attachedItem,
+							this.getNestedMutationOptions(opts, nestedActionEvents, revisions)
+						);
 					}
 				}
 
@@ -896,11 +852,7 @@ export class PayloadService {
 
 					if (relation.meta.one_deselect_action === 'delete') {
 						await itemsService.deleteByQuery(query, {
-							bypassEmitAction: (params) =>
-								opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-							emitEvents: opts?.emitEvents,
-							mutationTracker: opts?.mutationTracker,
-							conflicts: opts?.conflicts,
+							...this.getNestedMutationOptions(opts, nestedActionEvents),
 							deleteConditions: conditions,
 						});
 					} else {
@@ -917,27 +869,17 @@ export class PayloadService {
 							emitEvents: opts?.emitEvents,
 						});
 
-						if (conflicts.length > 0) {
-							if (!opts?.conflicts) throw new ConflictException(conflicts);
-							opts.conflicts.push(...conflicts);
+						reportConflicts(conflicts, opts);
 
-							// The mutation that started the tree reports the conflicts and rolls back: nothing to unlink, and
-							// update filters (eg. Flows) shouldn't run for it
-							keys = [];
-						}
+						// The mutation that started the tree reports the conflicts and rolls back: nothing to unlink, and
+						// update filters (eg. Flows) shouldn't run for it
+						if (conflicts.length > 0) keys = [];
 
 						if (keys.length > 0) {
 							await itemsService.updateMany(
 								keys,
 								{ [relation.field]: null },
-								{
-									onRevisionCreate: (pk) => revisions.push(pk),
-									bypassEmitAction: (params) =>
-										opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
-									emitEvents: opts?.emitEvents,
-									mutationTracker: opts?.mutationTracker,
-									conflicts: opts?.conflicts,
-								}
+								this.getNestedMutationOptions(opts, nestedActionEvents, revisions)
 							);
 						}
 					}

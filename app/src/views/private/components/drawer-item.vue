@@ -88,7 +88,7 @@ import { usePermissions } from '@/composables/use-permissions';
 import { useTemplateData } from '@/composables/use-template-data';
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
-import { getLoadedValuesKey, useDetectConflicts, useLoadedValues, withOnlyIf } from '@/utils/edit-conflicts';
+import { useDetectConflicts, useLoadedValues, withOnlyIf, withRelatedOnlyIf } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { validateItemConditions } from '@/utils/validate-item-conditions';
 import { useCollection } from '@wbce-d9/composables';
@@ -445,31 +445,26 @@ function useActions() {
 			result = withOnlyIf(props.collection, initialValues.value, result);
 
 			// Shown when the item is gone
-			loadedValues?.set(getLoadedValuesKey(props.collection, props.primaryKey), initialValues.value);
+			loadedValues?.set(props.collection, props.primaryKey, initialValues.value);
 		}
 
 		const junctionField = props.junctionField;
 		const originalRelated = junctionField ? initialValues.value[junctionField] : null;
-		const relatedKeyField = relatedPrimaryKeyField.value?.field;
 
 		// The related item is shown too when it is gone
 		if (relatedCollection.value && isPlainObject(originalRelated) && props.relatedPrimaryKey !== '+') {
-			loadedValues?.set(getLoadedValuesKey(relatedCollection.value, props.relatedPrimaryKey), originalRelated);
+			loadedValues?.set(relatedCollection.value, props.relatedPrimaryKey, originalRelated);
 		}
 
-		if (
-			junctionField &&
-			relatedCollection.value &&
-			relatedKeyField &&
-			props.relatedPrimaryKey !== '+' &&
-			isPlainObject(result[junctionField]) &&
-			isPlainObject(originalRelated) &&
-			// The loaded junction item can point to another related item than the one that was edited
-			String(originalRelated[relatedKeyField]) === String(props.relatedPrimaryKey)
-		) {
+		if (junctionField && relatedCollection.value && isPlainObject(result[junctionField])) {
 			result = {
 				...result,
-				[junctionField]: withOnlyIf(relatedCollection.value, originalRelated, result[junctionField]),
+				[junctionField]: withRelatedOnlyIf(
+					relatedCollection.value,
+					originalRelated,
+					result[junctionField],
+					props.relatedPrimaryKey
+				),
 			};
 		}
 

@@ -519,80 +519,58 @@ function useBreadcrumb() {
 	return { breadcrumb };
 }
 
+type SaveKind = 'quit' | 'stay' | 'add-new';
+
 // The kind of save that was started last. When it reports conflicts, resolving them finishes it.
-let lastSave: 'quit' | 'stay' | 'add-new' = 'stay';
+let lastSave: SaveKind = 'stay';
 
 async function saveAndQuit() {
-	if (isSavable.value === false) return;
-
-	lastSave = 'quit';
-
-	try {
-		await save();
-		if (props.singleton === false) router.push(`/content/${props.collection}`);
-	} catch {
-		// Save shows unexpected error dialog
-	}
+	await startSave('quit');
 }
 
 async function saveAndStay() {
+	await startSave('stay');
+}
+
+async function saveAndAddNew() {
+	await startSave('add-new');
+}
+
+async function startSave(kind: SaveKind) {
 	if (isSavable.value === false) return;
 
-	lastSave = 'stay';
+	lastSave = kind;
 
 	try {
-		const savedItem: Record<string, any> = await save();
-
-		revisionsDrawerDetailRef.value?.refresh?.();
-
-		if (props.primaryKey === '+') {
-			const newPrimaryKey = savedItem[primaryKeyField.value!.field];
-			router.replace(`/content/${props.collection}/${encodeURIComponent(newPrimaryKey)}`);
-		}
+		afterSave(kind, await save());
 	} catch {
-		// Save shows unexpected error dialog
+		// Save shows unexpected error dialog, or the conflicts
 	}
 }
 
 async function resolveConflictsAndContinue(choices: ConflictChoice[]) {
 	try {
-		const savedItem: Record<string, any> | null | undefined = await resolveConflicts(choices);
-
-		// The same as after saving directly. A new item can have conflicts too, in the existing items edited in it.
-		if (lastSave === 'quit') {
-			if (props.singleton === false) router.push(`/content/${props.collection}`);
-		} else if (lastSave === 'add-new') {
-			if (isNew.value === true) refresh();
-			else router.push(`/content/${props.collection}/+`);
-		} else {
-			revisionsDrawerDetailRef.value?.refresh?.();
-
-			const newPrimaryKey = savedItem?.[primaryKeyField.value!.field];
-
-			if (props.primaryKey === '+' && newPrimaryKey !== undefined && newPrimaryKey !== null) {
-				router.replace(`/content/${props.collection}/${encodeURIComponent(newPrimaryKey)}`);
-			}
-		}
+		// A new item can have conflicts too, in the existing items edited in it
+		afterSave(lastSave, await resolveConflicts(choices));
 	} catch {
 		// Save shows unexpected error dialog, or the conflicts again when there are new ones
 	}
 }
 
-async function saveAndAddNew() {
-	if (isSavable.value === false) return;
+function afterSave(kind: SaveKind, savedItem: Record<string, any> | null | undefined) {
+	if (kind === 'quit') {
+		if (props.singleton === false) router.push(`/content/${props.collection}`);
+	} else if (kind === 'add-new') {
+		if (isNew.value === true) refresh();
+		else router.push(`/content/${props.collection}/+`);
+	} else {
+		revisionsDrawerDetailRef.value?.refresh?.();
 
-	lastSave = 'add-new';
+		const newPrimaryKey = savedItem?.[primaryKeyField.value!.field];
 
-	try {
-		await save();
-
-		if (isNew.value === true) {
-			refresh();
-		} else {
-			router.push(`/content/${props.collection}/+`);
+		if (props.primaryKey === '+' && newPrimaryKey !== undefined && newPrimaryKey !== null) {
+			router.replace(`/content/${props.collection}/${encodeURIComponent(newPrimaryKey)}`);
 		}
-	} catch {
-		// Save shows unexpected error dialog
 	}
 }
 

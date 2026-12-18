@@ -80,7 +80,7 @@ import { RelationQuerySingle, useRelationSingle } from '@/composables/use-relati
 import { useRelationM2O } from '@/composables/use-relation-m2o';
 import { useCollectionsStore } from '@/stores/collections';
 import { adjustFieldsForDisplays } from '@/utils/adjust-fields-for-displays';
-import { META_KEY, getLoadedValuesKey, useDetectConflicts, useLoadedValues } from '@/utils/edit-conflicts';
+import { META_KEY, existsCondition, useDetectConflicts, useLoadedValues } from '@/utils/edit-conflicts';
 import { parseFilter } from '@/utils/parse-filter';
 import DrawerCollection from '@/views/private/components/drawer-collection.vue';
 import DrawerItem from '@/views/private/components/drawer-item.vue';
@@ -183,8 +183,7 @@ watch(displayItem, (item) => {
 	const key = pkField ? item?.[pkField] : null;
 	if (!loadedValues || !relatedCollection || key === null || key === undefined) return;
 
-	const loadedKey = getLoadedValuesKey(relatedCollection, key);
-	if (!loadedValues.has(loadedKey)) loadedValues.set(loadedKey, omit(item, META_KEY));
+	loadedValues.setIfMissing(relatedCollection, key, omit(item, META_KEY));
 });
 
 const currentPrimaryKey = computed<string | number>(() => {
@@ -244,13 +243,12 @@ function onSelection(selection: (number | string)[]) {
 	selectModalActive.value = false;
 }
 
-// The selected item can be deleted by someone else before the save: an empty condition makes the API report it as
-// a conflict, instead of failing on the foreign key
+// The selected item can be deleted by someone else before the save
 function withExistsCondition(key: number | string) {
 	const pkField = relationInfo.value?.relatedPrimaryKeyField.field;
 	if (!detectConflicts || !pkField) return key;
 
-	return { [pkField]: key, [META_KEY]: { onlyIf: {} } };
+	return { [pkField]: key, ...existsCondition() };
 }
 </script>
 

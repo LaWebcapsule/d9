@@ -24,6 +24,7 @@ import {
 	META_KEY,
 	detectConflicts,
 	extractOnlyIf,
+	reportConflicts,
 	withConflictsFirst,
 	withoutUnavailable,
 } from '../utils/conflicts.js';
@@ -1024,11 +1025,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 					emitEvents: opts.emitEvents,
 				});
 
-				if (found.length > 0) {
-					// Nested deletions are reported by the mutation that started the tree
-					if (!opts.conflicts) throw new ConflictException(found);
-					opts.conflicts.push(...found);
-				}
+				reportConflicts(found, opts);
 
 				keys = withoutUnavailable(keys, found);
 				if (keys.length === 0) return;

@@ -15,10 +15,25 @@ export const META_KEY = '$__meta';
 export const DETECT_CONFLICTS: InjectionKey<boolean> = Symbol('detect-conflicts');
 
 /**
- * The values the item drawers loaded of the nested items edited on the page, by `collection:key`. Never saved,
+ * The values the item drawers and relational interfaces loaded of the nested items edited on the page. Never saved,
  * only shown when an edited item is gone.
  */
-export type LoadedValues = Map<string, Record<string, any>>;
+export class LoadedValues {
+	private values = new Map<string, Record<string, any>>();
+
+	get(collection: string, key: string | number) {
+		return this.values.get(`${collection}:${key}`);
+	}
+
+	set(collection: string, key: string | number, values: Record<string, any>) {
+		this.values.set(`${collection}:${key}`, values);
+	}
+
+	/** Keeps the values that are already there, eg. the ones of an item opened to edit it */
+	setIfMissing(collection: string, key: string | number, values: Record<string, any>) {
+		if (!this.get(collection, key)) this.set(collection, key, values);
+	}
+}
 
 const LOADED_VALUES: InjectionKey<LoadedValues> = Symbol('loaded-values');
 
@@ -27,7 +42,7 @@ const LOADED_VALUES: InjectionKey<LoadedValues> = Symbol('loaded-values');
  * conflicting changes to their edits. Only for pages that show the reported conflicts.
  */
 export function provideDetectConflicts(detectConflicts: boolean): LoadedValues {
-	const loadedValues: LoadedValues = new Map();
+	const loadedValues = new LoadedValues();
 	if (!getCurrentInstance()) return loadedValues;
 
 	provide(DETECT_CONFLICTS, detectConflicts);
@@ -43,8 +58,24 @@ export function useLoadedValues(): LoadedValues | null {
 	return getCurrentInstance() ? inject(LOADED_VALUES, null) : null;
 }
 
-export function getLoadedValuesKey(collection: string, key: string | number) {
-	return `${collection}:${key}`;
+/** Keys from the URL are strings, and big integers can be read back as strings */
+export function isSameKey(a: unknown, b: unknown): boolean {
+	return String(a) === String(b);
+}
+
+/** Whether a conflict is about the item of the page itself. A `null` key is a singleton that is gone. */
+export function isRootConflict(
+	conflict: { collection: string; key: string | number | null },
+	collection: string,
+	primaryKey: string | number | null
+): boolean {
+	if (conflict.collection !== collection) return false;
+	return conflict.key === null || (primaryKey !== null && isSameKey(conflict.key, primaryKey));
+}
+
+/** Empty conditions: the API only checks that the item still exists, eg. for an item selected in a list */
+export function existsCondition(): { [META_KEY]: { onlyIf: OnlyIf } } {
+	return { [META_KEY]: { onlyIf: {} } };
 }
 
 /**
@@ -151,6 +182,27 @@ export function withOnlyIf(collection: string, original: Record<string, any>, ed
 		: values;
 }
 
+/** Conditions for the item a junction row links to, based on its loaded values only if it's still the same item */
+export function withRelatedOnlyIf(
+	collection: string,
+	original: unknown,
+	edits: Record<string, any>,
+	/** The key of the edited item, when the edits don't contain it */
+	key?: unknown
+): Record<string, any> {
+	const primaryKeyField = useFieldsStore().getPrimaryKeyFieldForCollection(collection)?.field;
+	const editedKey = key ?? (primaryKeyField ? edits[primaryKeyField] : undefined);
+
+	const isSameItem =
+		!!primaryKeyField &&
+		isPlainObject(original) &&
+		editedKey !== undefined &&
+		editedKey !== null &&
+		isSameKey((original as Record<string, any>)[primaryKeyField], editedKey);
+
+	return withOnlyIf(collection, isSameItem ? (original as Record<string, any>) : {}, edits);
+}
+
 /**
  * The collection of the item a many-to-one or many-to-any field points to
  */
@@ -163,7 +215,7 @@ function getRelatedCollection(relation: Relation, item: Record<string, any>): st
 /**
  * The many-to-one or many-to-any relation of a field, if it is one
  */
-function getManyToOneRelation(collection: string, field: string) {
+export function getManyToOneRelation(collection: string, field: string) {
 	const relation = useRelationsStore().getRelationForField(collection, field);
 	if (!relation) return null;
 
@@ -304,11 +356,8 @@ export function walkEdits(
 	}
 }
 
-/**
- * Apply the choices for the reported conflicts to the edits, so they can be saved again. Returns the
- * changed edits and the conditions to use for the root item.
- */
-function isEmptyAlterations(value: unknown) {
+/** Whether o2m alterations don't change anything */
+export function isEmptyAlterations(value: unknown) {
 	if (!isPlainObject(value)) return false;
 
 	const entries = Object.entries(value as Record<string, unknown>);
@@ -354,6 +403,10 @@ function dropNewLinks(
 	}
 }
 
+/**
+ * Apply the choices for the reported conflicts to the edits, so they can be saved again. Returns the
+ * changed edits and the conditions to use for the root item.
+ */
 export function resolveEditConflicts(options: {
 	collection: string;
 	/** `null` for a singleton that doesn't exist yet */
@@ -370,13 +423,11 @@ export function resolveEditConflicts(options: {
 	const edits = cloneDeep(options.edits);
 	const rootOnlyIf = { ...options.rootOnlyIf };
 
-	const isSameKey = (a: unknown, b: unknown) => String(a) === String(b);
-
 	conflicts.forEach((conflict, index) => {
 		const choice = choices[index] ?? 'mine';
 		const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(conflict.collection)?.field;
 
-		if (conflict.collection === collection && primaryKey !== null && isSameKey(conflict.key, primaryKey)) {
+		if (isRootConflict(conflict, collection, primaryKey)) {
 			if (conflict.type !== 'changed' || !conflict.field) return;
 
 			applyFieldChoice(edits, rootOnlyIf, conflict.field, choice, conflict.current);
@@ -489,7 +540,7 @@ function getReferenceChoices(conflicts: EditConflict[], choices: ConflictChoice[
 		const collectionIndex = conflicts.findIndex(
 			(other) =>
 				other.collection === conflict.collection &&
-				String(other.key) === String(conflict.key) &&
+				isSameKey(other.key, conflict.key) &&
 				other.field === reference.collectionField
 		);
 

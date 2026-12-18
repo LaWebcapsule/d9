@@ -7,7 +7,17 @@ import { Field, Relation } from '@wbce-d9/types';
 import { sha256Digest } from '@wbce-d9/utils';
 import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { EditConflict, getOnlyIf, resolveEditConflicts, stripMeta, walkEdits, withOnlyIf } from './edit-conflicts';
+import {
+	EditConflict,
+	getOnlyIf,
+	isRootConflict,
+	provideDetectConflicts,
+	resolveEditConflicts,
+	stripMeta,
+	walkEdits,
+	withOnlyIf,
+	withRelatedOnlyIf,
+} from './edit-conflicts';
 
 function field(collection: string, name: string, type = 'string', primary = false, special?: string[]): Field {
 	return {
@@ -215,6 +225,52 @@ describe('withOnlyIf', () => {
 		const edits = { id: 1, $__meta: { onlyIf: { title: { _sha256: sha256Digest('First') } } } };
 
 		expect(withOnlyIf('articles', original, edits)).toEqual({ id: 1 });
+	});
+});
+
+describe('withRelatedOnlyIf', () => {
+	const original = { id: 1, title: 'Title' };
+	const onlyIf = { title: { _sha256: sha256Digest('Title') } };
+
+	test('bases the conditions on the loaded values of the same item, keys compared as strings', () => {
+		expect(withRelatedOnlyIf('articles', original, { id: '1', title: 'Mine' })).toEqual({
+			id: '1',
+			title: 'Mine',
+			$__meta: { onlyIf },
+		});
+
+		// The key of the edited item, when the edits don't contain it
+		expect(withRelatedOnlyIf('articles', original, { title: 'Mine' }, 1)).toEqual({
+			title: 'Mine',
+			$__meta: { onlyIf },
+		});
+	});
+
+	test("doesn't base them on the values of another item", () => {
+		expect(withRelatedOnlyIf('articles', original, { id: 2, title: 'Mine' })).toEqual({ id: 2, title: 'Mine' });
+	});
+});
+
+describe('isRootConflict', () => {
+	test('compares the keys as strings, a singleton that is gone has none', () => {
+		expect(isRootConflict({ collection: 'articles', key: '1' }, 'articles', 1)).toBe(true);
+		expect(isRootConflict({ collection: 'articles', key: null }, 'articles', null)).toBe(true);
+		expect(isRootConflict({ collection: 'articles', key: 2 }, 'articles', 1)).toBe(false);
+		expect(isRootConflict({ collection: 'users', key: 1 }, 'articles', 1)).toBe(false);
+		expect(isRootConflict({ collection: 'articles', key: 1 }, 'articles', null)).toBe(false);
+	});
+});
+
+describe('loaded values', () => {
+	test('setIfMissing keeps the values of an item opened to edit it', () => {
+		const loadedValues = provideDetectConflicts(true);
+
+		loadedValues.set('users', 1, { name: 'From the drawer' });
+		loadedValues.setIfMissing('users', 1, { name: 'From the list' });
+		loadedValues.setIfMissing('users', 2, { name: 'From the list' });
+
+		expect(loadedValues.get('users', 1)).toEqual({ name: 'From the drawer' });
+		expect(loadedValues.get('users', 2)).toEqual({ name: 'From the list' });
 	});
 });
 

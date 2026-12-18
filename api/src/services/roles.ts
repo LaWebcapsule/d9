@@ -1,6 +1,7 @@
 import type { Query } from '@wbce-d9/types';
 import { ForbiddenException, UnprocessableEntityException } from '../exceptions/index.js';
 import type { AbstractServiceOptions, Alterations, Item, MutationOptions, PrimaryKey } from '../types/index.js';
+import { getItemKey } from '../utils/get-item-key.js';
 import { ItemsService } from './items.js';
 import { PermissionsService } from './permissions.js';
 import { PresetsService } from './presets.js';
@@ -43,9 +44,7 @@ export class RolesService extends ItemsService {
 		);
 
 		// Deletions can be objects of the key and conditions
-		const deletedKeys = Array.isArray(users)
-			? []
-			: users.delete.map((user) => (typeof user === 'object' && user !== null ? user['id'] : user));
+		const deletedKeys = Array.isArray(users) ? [] : users.delete.map((user) => getItemKey(user, 'id'));
 
 		const usersThatAreRemoved = usersThatWereInRoleBefore.filter((id) =>
 			Array.isArray(users) ? userKeys.includes(id) === false : deletedKeys.includes(id) === true

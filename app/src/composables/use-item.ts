@@ -9,8 +9,8 @@ import {
 	EditConflict,
 	META_KEY,
 	OnlyIf,
-	getLoadedValuesKey,
 	getOnlyIf,
+	isRootConflict,
 	provideDetectConflicts,
 	resolveEditConflicts,
 	stripMeta,
@@ -281,8 +281,13 @@ export function useItem(
 
 		// Their versions of the fields are no longer part of the edits, show them instead of the loaded values
 		conflicts.value.forEach((conflict, index) => {
-			const isRoot = conflict.collection === collection.value && String(conflict.key) === String(key);
-			if (!isRoot || conflict.type !== 'changed' || !conflict.field || choices[index] !== 'theirs') return;
+			if (
+				!isRootConflict(conflict, collection.value, key) ||
+				conflict.type !== 'changed' ||
+				!conflict.field ||
+				choices[index] !== 'theirs'
+			)
+				return;
 
 			if (item.value) item.value[conflict.field] = conflict.current;
 			if (loadedItem.value) loadedItem.value[conflict.field] = conflict.current;
@@ -615,7 +620,7 @@ export function useItem(
 
 		// The conflicts drawer tells from them whether a many-to-one field was changed here
 		if (loadedItem.value && primaryKey.value !== null) {
-			loadedValues.set(getLoadedValuesKey(collection.value, primaryKey.value), loadedItem.value);
+			loadedValues.set(collection.value, primaryKey.value, loadedItem.value);
 		}
 
 		if (

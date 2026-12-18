@@ -68,50 +68,39 @@
 						</v-notice>
 
 						<div class="versions">
-							<div class="version" :class="{ selected: choices[index] === 'theirs' }">
+							<div
+								v-for="version in VERSIONS"
+								:key="version.choice"
+								class="version"
+								:class="{ selected: choices[index] === version.choice }"
+							>
 								<v-radio
 									block
-									value="theirs"
+									:value="version.choice"
 									:model-value="choices[index]"
-									:label="t('edit_conflicts.keep_theirs')"
-									@update:model-value="setChoice(index, 'theirs')"
+									:label="t(version.label)"
+									@update:model-value="setChoice(index, version.choice)"
 								/>
 								<div v-if="manyToOne[index]" class="related-item">
-									<template v-if="manyToOne[index]!.theirs">
-										<span class="related-key">#{{ manyToOne[index]!.theirs![manyToOne[index]!.primaryKeyField] }}</span>
+									<template v-if="manyToOne[index]![version.choice]">
+										<span class="related-key">
+											#{{ manyToOne[index]![version.choice]![manyToOne[index]!.primaryKeyField] }}
+										</span>
 										<render-template
 											v-if="manyToOne[index]!.template"
 											:collection="manyToOne[index]!.collection"
 											:template="manyToOne[index]!.template"
-											:item="manyToOne[index]!.theirs"
+											:item="manyToOne[index]![version.choice]"
 										/>
 									</template>
 									<value-null v-else />
 								</div>
-								<revisions-drawer-updates-change v-else deleted :changes="changes[index]!" />
-							</div>
-
-							<div class="version" :class="{ selected: choices[index] === 'mine' }">
-								<v-radio
-									block
-									value="mine"
-									:model-value="choices[index]"
-									:label="t('edit_conflicts.keep_mine')"
-									@update:model-value="setChoice(index, 'mine')"
+								<revisions-drawer-updates-change
+									v-else
+									:added="version.choice === 'mine'"
+									:deleted="version.choice === 'theirs'"
+									:changes="changes[index]!"
 								/>
-								<div v-if="manyToOne[index]" class="related-item">
-									<template v-if="manyToOne[index]!.mine">
-										<span class="related-key">#{{ manyToOne[index]!.mine![manyToOne[index]!.primaryKeyField] }}</span>
-										<render-template
-											v-if="manyToOne[index]!.template"
-											:collection="manyToOne[index]!.collection"
-											:template="manyToOne[index]!.template"
-											:item="manyToOne[index]!.mine"
-										/>
-									</template>
-									<value-null v-else />
-								</div>
-								<revisions-drawer-updates-change v-else added :changes="changes[index]!" />
 							</div>
 						</div>
 					</div>
@@ -170,8 +159,11 @@ import {
 	EditConflict,
 	META_KEY,
 	canReadAllItems,
-	getLoadedValuesKey,
+	getManyToOneRelation,
 	getReferenceFields,
+	isEmptyAlterations,
+	isRootConflict,
+	isSameKey,
 	resolveEditConflicts,
 	useLoadedValues,
 	walkEdits,
@@ -181,7 +173,7 @@ import { userName } from '@/utils/user-name';
 import { User } from '@wbce-d9/types';
 import { getEndpoint, getFieldsFromTemplate } from '@wbce-d9/utils';
 import { diffArrays, diffJson, diffWordsWithSpace } from 'diff';
-import { isPlainObject, omit, uniqBy } from 'lodash';
+import { findLast, isPlainObject, omit, uniqBy } from 'lodash';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import RevisionsDrawerUpdatesChange, { Change } from './revisions-drawer-updates-change.vue';
@@ -213,9 +205,16 @@ const loadedValues = useLoadedValues();
 
 type LastChange = { user?: string; timestamp?: string; deleted?: boolean };
 
+const VERSIONS = [
+	{ choice: 'theirs', label: 'edit_conflicts.keep_theirs' },
+	{ choice: 'mine', label: 'edit_conflicts.keep_mine' },
+] as const;
+
 const choices = ref<ConflictChoice[]>([]);
 const lastChanges = ref<Record<string, LastChange>>({});
 const users = ref<Record<string, Partial<User>>>({});
+
+const editIndex = computed(() => indexEdits(props.edits));
 
 watch(
 	() => props.conflicts,
@@ -276,22 +275,102 @@ const resolvedEdits = computed(
 		}).edits
 );
 
-/**
- * The nested items of the changes, by id, in the order of the changes. The rows of junction collections are only
- * links: the items they link to are listed instead.
- */
-function getNestedItems(edits: Record<string, any>) {
-	const items = new Map<string, ItemRef & { key: string | number; edits: Record<string, any> }>();
+type ItemRef = { collection: string; key: string | number | null };
+
+/** A field that links items: a many-to-one field, or the list of the item that has it */
+type LinkingField = { collection: string; field: string };
+
+type EditList = LinkingField & {
+	/** The field of the items in the list that links them to the item that has it */
+	parentField: string;
+	isRootList: boolean;
+	/** Whether the item is an existing one that is changed in the list */
+	isUpdate: boolean;
+};
+
+/** A nested item of the changes, and where it is in them */
+type EditEntry = {
+	collection: string;
+	key: string | number;
+	edits: Record<string, any>;
+	/** The list the item is in */
+	list: EditList | null;
+	/** The item that contains it in a many-to-one field, and the list that item is in */
+	parent: (LinkingField & { list: EditList | null }) | null;
+};
+
+/** The nested items of the changes that have a key, by id. The same item can be in them more than once. */
+function indexEdits(edits: Record<string, any>) {
+	const index = new Map<string, EditEntry[]>();
+	const collections = new Map<Record<string, any>, string>();
+	const lists = new Map<Record<string, any>, EditList>();
 
 	walkEdits(props.collection, edits, {
-		item(collection, item) {
+		alterations(collection, alterations, parentField) {
+			const relation = relationsStore.relations.find(
+				(relation) => relation.collection === collection && relation.field === parentField
+			);
+
+			if (!relation?.related_collection || !relation.meta?.one_field) return;
+
+			const list = {
+				collection: relation.related_collection,
+				field: relation.meta.one_field,
+				parentField,
+				isRootList: Object.values(edits).includes(alterations),
+			};
+
+			for (const entry of alterations.create ?? []) {
+				if (isPlainObject(entry)) lists.set(entry, { ...list, isUpdate: false });
+			}
+
+			for (const entry of alterations.update ?? []) {
+				if (isPlainObject(entry)) lists.set(entry, { ...list, isUpdate: true });
+			}
+		},
+		item(collection, item, parent) {
+			// The parent is visited before the items it contains
+			collections.set(item, collection);
+			if (item === edits) return;
+
 			const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(collection)?.field;
 			const key = primaryKeyField ? item[primaryKeyField] : undefined;
-			if (item === edits || key === undefined || key === null || isJunction(collection)) return;
+			if (key === undefined || key === null) return;
 
-			items.set(getItemId({ collection, key }), { collection, key, edits: item });
+			const parentCollection = parent ? collections.get(parent.item) : undefined;
+
+			const entry: EditEntry = {
+				collection,
+				key,
+				edits: item,
+				list: lists.get(item) ?? null,
+				parent:
+					parent && parentCollection
+						? { collection: parentCollection, field: parent.field, list: lists.get(parent.item) ?? null }
+						: null,
+			};
+
+			const id = getItemId(entry);
+			index.set(id, [...(index.get(id) ?? []), entry]);
 		},
 	});
+
+	return index;
+}
+
+/** Where the item is in the changes */
+function findEntries(item: ItemRef): EditEntry[] {
+	return item.key === null ? [] : editIndex.value.get(getItemId(item)) ?? [];
+}
+
+/** The nested items with their last changes, without junction rows: the items they link to are listed instead */
+function getNestedItems(index: Map<string, EditEntry[]>) {
+	const items = new Map<string, EditEntry>();
+
+	for (const [id, entries] of index) {
+		const entry = entries[entries.length - 1]!;
+		if (!isJunction(entry.collection)) items.set(id, entry);
+	}
 
 	return items;
 }
@@ -313,7 +392,7 @@ function getListedItem(item: ItemRef): ItemRef {
 	return related ? { collection: related.collection, key: related.key } : item;
 }
 
-const savedItems = computed(() => getNestedItems(resolvedEdits.value));
+const savedItems = computed(() => getNestedItems(indexEdits(resolvedEdits.value)));
 
 const getCollectionName = (collection: string) => collectionsStore.getCollection(collection)?.name ?? collection;
 
@@ -322,9 +401,10 @@ function getItemTitle(item: ItemRef) {
 }
 
 const droppedItems = computed<DroppedItem[]>(() =>
-	[...getNestedItems(props.edits).entries()]
+	[...getNestedItems(editIndex.value).entries()]
 		.filter(([id]) => !savedItems.value.has(id))
-		.flatMap(([id, { edits, ...item }]) => {
+		.flatMap(([id, { collection, key, edits }]) => {
+			const item = { collection, key };
 			const changes = getFieldChanges(item.collection, edits);
 			const hasNested = hasNestedEdits(item.collection, edits);
 
@@ -360,7 +440,7 @@ function hasNestedEdits(collection: string, edits: Record<string, any>) {
 			if (item !== edits) hasEdits = true;
 		},
 		alterations(_collection, alterations) {
-			if (['create', 'update', 'delete'].some((key) => alterations[key]?.length > 0)) hasEdits = true;
+			if (!isEmptyAlterations(alterations)) hasEdits = true;
 		},
 	});
 
@@ -372,85 +452,43 @@ function hasNestedEdits(collection: string, edits: Record<string, any>) {
  * junction row
  */
 function getLinkingFieldName(target: ItemRef) {
-	const collections = new Map<Record<string, any>, string>();
-	const lists = new Map<Record<string, any>, { collection: string; field: string }>();
-	let linking: { collection: string; field: string } | null = null;
-
-	const isTarget = (collection: string, item: Record<string, any>) => {
-		const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(collection)?.field;
-		return (
-			collection === target.collection && !!primaryKeyField && String(item[primaryKeyField]) === String(target.key)
-		);
-	};
-
-	walkEdits(props.collection, props.edits, {
-		alterations(collection, alterations, parentField) {
-			const relation = relationsStore.relations.find(
-				(relation) => relation.collection === collection && relation.field === parentField
-			);
-
-			if (!relation?.related_collection || !relation.meta?.one_field) return;
-
-			for (const entry of [...(alterations.create ?? []), ...(alterations.update ?? [])]) {
-				if (isPlainObject(entry))
-					lists.set(entry, { collection: relation.related_collection, field: relation.meta.one_field });
-			}
-		},
-		item(collection, item, parent) {
-			collections.set(item, collection);
-			if (!isTarget(collection, item)) return;
-
-			const list = lists.get(item);
-
-			if (list) {
-				linking = list;
-			} else if (parent) {
-				const parentCollection = collections.get(parent.item);
-				if (!parentCollection) return;
-
-				const relation = relationsStore.getRelationForField(parentCollection, parent.field);
-
-				// Linked through a row of a junction collection: the list of the row
-				linking = relation?.meta?.junction_field
-					? lists.get(parent.item) ?? null
-					: { collection: parentCollection, field: parent.field };
-			}
-		},
-	});
-
-	const field = linking as { collection: string; field: string } | null;
+	const entry = findLast(findEntries(target), (entry) => !!entry.list || !!entry.parent);
+	const field = entry ? getLinkingField(entry) : null;
 	if (!field) return null;
 
 	return fieldsStore.getField(field.collection, field.field)?.name ?? field.field;
+}
+
+function getLinkingField(entry: EditEntry): LinkingField | null {
+	if (entry.list) return entry.list;
+	if (!entry.parent) return null;
+
+	// Linked through a row of a junction collection: the list of the row
+	const relation = relationsStore.getRelationForField(entry.parent.collection, entry.parent.field);
+	return relation?.meta?.junction_field ? entry.parent.list : entry.parent;
 }
 
 function getFieldChanges(collection: string, edits: Record<string, any>) {
 	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(collection)?.field;
 
 	return Object.entries(edits).flatMap(([field, value]) => {
-		if (field === primaryKeyField || field.startsWith('$')) return [];
-
-		// A list, or an item that is listed on its own
-		if (Array.isArray(value) || (isPlainObject(value) && getRelatedKey(collection, field, value) === null)) return [];
-		if (isPlainObject(value) && hasOwnEdits(collection, field, value)) return [];
+		if (field === primaryKeyField || field.startsWith('$') || Array.isArray(value)) return [];
 
 		const name = fieldsStore.getField(collection, field)?.name ?? field;
-		const key = isPlainObject(value) ? getRelatedKey(collection, field, value) : null;
+		if (!isPlainObject(value)) return [{ field, name, value: formatValue(value) }];
 
-		return [{ field, name, value: key !== null ? `#${key}` : formatValue(value) }];
+		// A list, or an item that is listed on its own because it was changed too
+		const manyToOne = getManyToOneField({ collection, field });
+		if (!manyToOne) return [];
+
+		const related = getRelatedVersion(value, manyToOne.primaryKeyField);
+
+		const changesRelated = Object.keys(related.edits).some(
+			(key) => key !== manyToOne.primaryKeyField && !key.startsWith('$')
+		);
+
+		return related.key === null || changesRelated ? [] : [{ field, name, value: `#${related.key}` }];
 	});
-}
-
-/** Whether a many-to-one value changes the item it links to, which is then listed on its own */
-function hasOwnEdits(collection: string, field: string, value: Record<string, any>) {
-	const primaryKeyField = getManyToOneField({ collection, field })?.primaryKeyField;
-	return Object.keys(value).some((key) => key !== primaryKeyField && !key.startsWith('$'));
-}
-
-/** The key of the item a many-to-one value links to */
-function getRelatedKey(collection: string, field: string, value: Record<string, any>) {
-	const manyToOne = getManyToOneField({ collection, field });
-	return manyToOne ? value[manyToOne.primaryKeyField] ?? null : null;
 }
 
 const groups = computed<Group[]>(() => {
@@ -494,8 +532,6 @@ const groups = computed<Group[]>(() => {
 	return Object.values(groups);
 });
 
-type ItemRef = { collection: string; key: string | number | null };
-
 /**
  * The nested item whose changes can't be saved anymore because of the conflict: it was deleted, removed from the list
  * of this item, or unlinked from the many-to-one field it was edited in, or it's hidden from the user now
@@ -521,13 +557,13 @@ function isUnlinkedManyToOne(conflict: EditConflict) {
 	const mine = getMyValue(conflict);
 	if (!field || !isPlainObject(mine)) return false;
 
-	const loaded = loadedValues?.get(getLoadedValuesKey(conflict.collection, conflict.key))?.[conflict.field!];
+	const loaded = loadedValues?.get(conflict.collection, conflict.key)?.[conflict.field!];
 	if (loaded === undefined) return false;
 
 	const loadedKey = getRelatedVersion(loaded, field.primaryKeyField).key;
 	const myKey = getRelatedVersion(mine, field.primaryKeyField).key;
 
-	return loadedKey !== null && myKey !== null && String(loadedKey) === String(myKey);
+	return loadedKey !== null && myKey !== null && isSameKey(loadedKey, myKey);
 }
 
 function getUnlinkedManyToOneItem(conflict: EditConflict): ItemRef | null {
@@ -540,12 +576,7 @@ function getUnlinkedManyToOneItem(conflict: EditConflict): ItemRef | null {
 const resolvable = computed(() => groups.value.every((group) => group.kind !== 'item-unavailable'));
 
 function isRootItem(conflict: EditConflict) {
-	if (conflict.collection !== props.collection) return false;
-
-	// A singleton that is gone
-	if (conflict.key === null) return true;
-
-	return String(conflict.key) === String(props.primaryKey);
+	return isRootConflict(conflict, props.collection, props.primaryKey);
 }
 
 /**
@@ -554,28 +585,14 @@ function isRootItem(conflict: EditConflict) {
  */
 function isListLinkConflict(conflict: EditConflict) {
 	if (conflict.type !== 'changed' || !conflict.field || isRootItem(conflict)) return false;
+	return isEditedInRootList(conflict, conflict.field);
+}
 
-	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(conflict.collection)?.field;
-	if (!primaryKeyField) return false;
-
-	let isListLink = false;
-
-	walkEdits(props.collection, props.edits, {
-		alterations(collection, alterations, parentField) {
-			if (collection !== conflict.collection || parentField !== conflict.field) return;
-
-			// Only the lists of this item
-			if (!Object.values(props.edits).includes(alterations)) return;
-
-			const isEdited = (alterations['update'] ?? []).some(
-				(item: Record<string, any>) => String(item[primaryKeyField]) === String(conflict.key)
-			);
-
-			if (isEdited) isListLink = true;
-		},
-	});
-
-	return isListLink;
+/** Whether the item is an existing one changed in a list of this item, that links it to this item with the field */
+function isEditedInRootList(item: ItemRef, parentField: string) {
+	return findEntries(item).some(
+		(entry) => entry.list?.isRootList && entry.list.isUpdate && entry.list.parentField === parentField
+	);
 }
 
 /**
@@ -585,7 +602,7 @@ function isListLinkConflict(conflict: EditConflict) {
 function getListSummary(conflict: ItemRef): Group['summary'] {
 	if (conflict.key === null) return null;
 
-	const item = loadedValues?.get(getLoadedValuesKey(conflict.collection, conflict.key));
+	const item = loadedValues?.get(conflict.collection, conflict.key);
 
 	// The list of this item the item is in
 	const relation = relationsStore.relations.find(
@@ -602,14 +619,12 @@ function getListSummary(conflict: ItemRef): Group['summary'] {
 
 	if (!item) return null;
 
-	const listTemplate = listField?.meta?.options?.template ?? listField?.meta?.display_options?.template;
-	if (listTemplate) return { collection: conflict.collection, template: listTemplate, item };
+	// Otherwise a many-to-one item, as the field that links to it shows it
+	const template =
+		(listField ? getFieldTemplate(listField.collection, listField.field) : null) ??
+		getLinkingManyToOneField(conflict)?.template ??
+		getDisplayTemplate(conflict.collection);
 
-	// A many-to-one item: as the field that links to it shows it
-	const manyToOneTemplate = getLinkingManyToOneField(conflict)?.template;
-	if (manyToOneTemplate) return { collection: conflict.collection, template: manyToOneTemplate, item };
-
-	const template = collectionsStore.getCollection(conflict.collection)?.meta?.display_template;
 	return template ? { collection: conflict.collection, template, item } : null;
 }
 
@@ -617,29 +632,8 @@ function getListSummary(conflict: ItemRef): Group['summary'] {
  * The many-to-one field the changes link the conflict item with
  */
 function getLinkingManyToOneField(conflict: ItemRef) {
-	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(conflict.collection)?.field;
-	if (!primaryKeyField) return null;
-
-	const collections = new Map<Record<string, any>, string>();
-	let linkingField: ManyToOneField | null = null;
-
-	walkEdits(props.collection, props.edits, {
-		item(collection, item, parent) {
-			collections.set(item, collection);
-
-			if (!parent || collection !== conflict.collection) return;
-			if (String(item[primaryKeyField]) !== String(conflict.key)) return;
-
-			// The parent is visited before the items it contains
-			const parentCollection = collections.get(parent.item);
-
-			if (parentCollection) {
-				linkingField = getManyToOneField({ collection: parentCollection, field: parent.field });
-			}
-		},
-	});
-
-	return linkingField as ManyToOneField | null;
+	const parent = findLast(findEntries(conflict), (entry) => !!entry.parent)?.parent;
+	return parent ? getManyToOneField(parent) : null;
 }
 
 /**
@@ -660,8 +654,8 @@ function getJunctionRelated(conflict: ItemRef) {
 	const junctionField = toParent?.meta?.junction_field;
 	if (!junctionField) return null;
 
-	const loaded = loadedValues?.get(getLoadedValuesKey(conflict.collection, conflict.key)) ?? {};
-	const row = { ...loaded, ...findInEdits(conflict) };
+	const loaded = loadedValues?.get(conflict.collection, conflict.key) ?? {};
+	const row = { ...loaded, ...findEntries(conflict).at(-1)?.edits };
 
 	const toRelated = relationsStore.relations.find(
 		(relation) => relation.collection === conflict.collection && relation.field === junctionField
@@ -680,21 +674,6 @@ function getJunctionRelated(conflict: ItemRef) {
 	return { collection, key };
 }
 
-/** The changes to a nested item */
-function findInEdits(target: ItemRef) {
-	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(target.collection)?.field;
-	let found: Record<string, any> | null = null;
-
-	walkEdits(props.collection, props.edits, {
-		item(collection, item) {
-			if (collection === target.collection && primaryKeyField && String(item[primaryKeyField]) === String(target.key))
-				found = item;
-		},
-	});
-
-	return found as Record<string, any> | null;
-}
-
 /**
  * A link that someone else's change only cleared because the linked item is gone, which is shown on its own
  */
@@ -709,8 +688,7 @@ function isLinkToGoneItem(conflict: EditConflict) {
 	return (
 		mine.key !== null &&
 		props.conflicts.some(
-			(other) =>
-				other.type === 'unavailable' && other.collection === field.collection && String(other.key) === String(mine.key)
+			(other) => other.type === 'unavailable' && other.collection === field.collection && isSameKey(other.key, mine.key)
 		)
 	);
 }
@@ -725,7 +703,7 @@ function isLinkToSameItem(conflict: EditConflict) {
 	const theirs = getRelatedVersion(conflict.current, field.primaryKeyField).key;
 	const mine = getRelatedVersion(getMyValue(conflict), field.primaryKeyField).key;
 
-	return theirs !== null && mine !== null && String(theirs) === String(mine);
+	return theirs !== null && mine !== null && isSameKey(theirs, mine);
 }
 
 function setGroupChoice(group: Group, choice: ConflictChoice) {
@@ -743,7 +721,7 @@ function setChoice(index: number, choice: ConflictChoice) {
 		const isPartOfReference =
 			reference &&
 			other.collection === conflict.collection &&
-			String(other.key) === String(conflict.key) &&
+			isSameKey(other.key, conflict.key) &&
 			(other.field === reference.collectionField || other.field === reference.itemField);
 
 		if (otherIndex === index || isPartOfReference) choices.value[otherIndex] = choice;
@@ -756,34 +734,15 @@ function getFieldName(conflict: EditConflict) {
 }
 
 function getMyValue(conflict: EditConflict) {
-	if (!conflict.field) return undefined;
-	if (isRootItem(conflict)) return props.edits[conflict.field];
+	const field = conflict.field;
+	if (!field) return undefined;
+	if (isRootItem(conflict)) return props.edits[field];
 
-	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(conflict.collection)?.field;
-	let value: unknown;
+	const edited = findLast(findEntries(conflict), (entry) => field in entry.edits);
+	if (edited) return edited.edits[field];
 
-	walkEdits(props.collection, props.edits, {
-		alterations(collection, alterations, parentField) {
-			if (collection !== conflict.collection || conflict.field !== parentField || !primaryKeyField) return;
-
-			// Only known for the lists of this item
-			if (!Object.values(props.edits).includes(alterations)) return;
-
-			// The changes keep the item linked to this item
-			const isEdited = (alterations['update'] ?? []).some(
-				(item: Record<string, any>) => String(item[primaryKeyField]) === String(conflict.key)
-			);
-
-			if (isEdited) value = props.primaryKey;
-		},
-		item(collection, item) {
-			if (collection !== conflict.collection || !primaryKeyField) return;
-			if (String(item[primaryKeyField]) === String(conflict.key) && conflict.field! in item)
-				value = item[conflict.field!];
-		},
-	});
-
-	return value;
+	// Only known for the lists of this item: the changes keep the item linked to this item
+	return isEditedInRootList(conflict, field) ? props.primaryKey : undefined;
 }
 
 function getChangedBy(conflict: ItemRef, isLink = false) {
@@ -930,28 +889,26 @@ type ManyToOneField = { collection: string; primaryKeyField: string; template: s
 function getManyToOneField(conflict: { collection: string; field?: string | null }): ManyToOneField | null {
 	if (!conflict.field) return null;
 
-	const relation = relationsStore.getRelationForField(conflict.collection, conflict.field);
+	const manyToOne = getManyToOneRelation(conflict.collection, conflict.field);
+	const relatedCollection = manyToOne?.type === 'm2o' ? manyToOne.relation.related_collection : null;
+	if (!relatedCollection) return null;
 
-	if (
-		!relation?.related_collection ||
-		relation.collection !== conflict.collection ||
-		relation.field !== conflict.field
-	) {
-		return null;
-	}
-
-	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(relation.related_collection)?.field;
+	const primaryKeyField = fieldsStore.getPrimaryKeyFieldForCollection(relatedCollection)?.field;
 	if (!primaryKeyField) return null;
 
-	const field = fieldsStore.getField(conflict.collection, conflict.field);
+	const template = getFieldTemplate(conflict.collection, conflict.field) ?? getDisplayTemplate(relatedCollection);
 
-	const template =
-		field?.meta?.display_options?.template ??
-		field?.meta?.options?.template ??
-		collectionsStore.getCollection(relation.related_collection)?.meta?.display_template ??
-		null;
+	return { collection: relatedCollection, primaryKeyField, template };
+}
 
-	return { collection: relation.related_collection, primaryKeyField, template };
+/** The template a relational field shows its items with, as its interface does */
+function getFieldTemplate(collection: string, field: string): string | null {
+	const meta = fieldsStore.getField(collection, field)?.meta;
+	return meta?.options?.template ?? meta?.display_options?.template ?? null;
+}
+
+function getDisplayTemplate(collection: string): string | null {
+	return collectionsStore.getCollection(collection)?.meta?.display_template ?? null;
 }
 
 /**
@@ -1001,7 +958,7 @@ async function loadRelatedItems(conflicts: EditConflict[]) {
 				});
 
 				for (const item of response.data.data) {
-					relatedItems.value[`${collection}:${item[field.primaryKeyField]}`] = item;
+					relatedItems.value[getItemId({ collection, key: item[field.primaryKeyField] })] = item;
 				}
 			} catch {
 				// Without permission to read them, the related items are shown with their key
@@ -1019,7 +976,7 @@ const manyToOne = computed(() =>
 			const { key, edits } = getRelatedVersion(value, field.primaryKeyField);
 			if (key === null && Object.keys(edits).length === 0) return null;
 
-			const loaded = key === null ? {} : relatedItems.value[`${field.collection}:${key}`] ?? {};
+			const loaded = key === null ? {} : relatedItems.value[getItemId({ collection: field.collection, key })] ?? {};
 			return { [field.primaryKeyField]: key, ...loaded, ...edits };
 		};
 
@@ -1029,7 +986,7 @@ const manyToOne = computed(() =>
 		// Their version points to another item. Keeping it also drops my changes to mine, which are then listed with
 		// the changes that won't be saved.
 		const relinked =
-			theirs.key !== null && (mine.key === null || String(theirs.key) !== String(mine.key))
+			theirs.key !== null && (mine.key === null || !isSameKey(theirs.key, mine.key))
 				? t('edit_conflicts.relinked')
 				: null;
 

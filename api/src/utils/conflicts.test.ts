@@ -8,7 +8,7 @@ import emitter from '../emitter.js';
 import { ConflictException, ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
 import { ItemsService } from '../services/items.js';
 import { PayloadService } from '../services/payload.js';
-import { sha256DigestAsync, type Conflict } from './conflicts.js';
+import { reportConflicts, sha256DigestAsync, type Conflict } from './conflicts.js';
 
 let db: Knex;
 
@@ -1268,5 +1268,22 @@ describe('edit conflicts', () => {
 			expect(error.extensions['conflicts']).toMatchObject([{ key: 10, type: 'unavailable' }]);
 			expect((await db('articles_translations').where({ id: 10 }).first()).body).toBe('English');
 		});
+	});
+});
+
+describe('reportConflicts', () => {
+	const conflicts: Conflict[] = [{ collection: 'articles', key: 1, action: 'update', type: 'unavailable' }];
+
+	it('throws the conflicts of the mutation that started the tree', () => {
+		expect(() => reportConflicts(conflicts, {})).toThrow(ConflictException);
+		expect(() => reportConflicts([], {})).not.toThrow();
+	});
+
+	it('collects the conflicts of nested mutations', () => {
+		const opts = { conflicts: [] as Conflict[] };
+
+		reportConflicts(conflicts, opts);
+
+		expect(opts.conflicts).toEqual(conflicts);
 	});
 });

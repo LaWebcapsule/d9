@@ -24,6 +24,7 @@ import type {
 	NestedCollectionNode,
 	PrimaryKey,
 } from '../types/index.js';
+import { getItemKey } from '../utils/get-item-key.js';
 import { getRelationInfo } from '../utils/get-relation-info.js';
 import { stripFunction } from '../utils/strip-function.js';
 import { ItemsService } from './items.js';
@@ -676,15 +677,14 @@ export class AuthorizationService {
 							const alreadyExistingItems = originalItem[fieldKey].length;
 							// Items to delete can be objects of the primary key and conditions
 							const childPrimaryKeyField = this.schema.collections[relation.collection]!.primary;
-							const getKey = (f: any) => (f !== null && typeof f === 'object' ? f[childPrimaryKeyField] : f);
 
 							// Keys arrive as strings or numbers depending on the client: compare them as strings
 							const alteredItemsIds = new Set<string>(
-								[...field.update, ...field.delete].map((f: any) => String(getKey(f)))
+								[...field.update, ...field.delete].map((f: unknown) => String(getItemKey(f, childPrimaryKeyField)))
 							);
 
 							const twoTimesCountedItems = (originalItem[fieldKey] as Array<string | number>).reduce(
-								(n: number, item) => n + Number(alteredItemsIds.has(String(getKey(item)))),
+								(n: number, item) => n + Number(alteredItemsIds.has(String(getItemKey(item, childPrimaryKeyField)))),
 								0
 							);
 

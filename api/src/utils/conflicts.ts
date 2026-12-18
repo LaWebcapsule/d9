@@ -8,6 +8,7 @@ import { ConflictException } from '../exceptions/conflict.js';
 import { ForbiddenException } from '../exceptions/forbidden.js';
 import { InvalidPayloadException } from '../exceptions/invalid-payload.js';
 import { ItemsService } from '../services/items.js';
+import { isSameKey } from './is-same-key.js';
 import type { Item, PrimaryKey } from '../types/index.js';
 
 /**
@@ -172,9 +173,6 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 	// themselves only reach users who could read them
 	validateConditionFields(schema, collection, fields);
 
-	// Keys from the URL are strings, and big integers can be read back as strings
-	const isSameKey = (a: unknown, b: unknown) => String(a) === String(b);
-
 	const conflicts: Conflict[] = [];
 
 	for (const { key, onlyIf } of items) {
@@ -196,6 +194,13 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 	}
 
 	return conflicts;
+}
+
+/** Throw the conflicts, or collect them for the mutation that started the tree, which reports them all at once */
+export function reportConflicts(conflicts: Conflict[], opts: { conflicts?: Conflict[] | undefined } | undefined): void {
+	if (conflicts.length === 0) return;
+	if (!opts?.conflicts) throw new ConflictException(conflicts);
+	opts.conflicts.push(...conflicts);
 }
 
 /**
@@ -226,8 +231,7 @@ export function withConflictsFirst(error: unknown, conflicts: Conflict[]): unkno
  */
 export function isUnavailable(conflicts: Conflict[] | undefined, collection: string, key: PrimaryKey): boolean {
 	return !!conflicts?.some(
-		(conflict) =>
-			conflict.type === 'unavailable' && conflict.collection === collection && String(conflict.key) === String(key)
+		(conflict) => conflict.type === 'unavailable' && conflict.collection === collection && isSameKey(conflict.key, key)
 	);
 }
 
