@@ -65,4 +65,4 @@ catalog:
   undici: '7.30.1'
   dompurify: '3.5.1'
   diff: '5.2.2'
-  vite: '7.3.7'
+  vite: '7.3.8'
