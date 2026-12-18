@@ -416,9 +416,8 @@ export function resolveEditConflicts(options: {
 	conflicts: EditConflict[];
 	choices: ConflictChoice[];
 }): { edits: Record<string, any>; rootOnlyIf: OnlyIf } {
-	const { collection, primaryKey, conflicts } = options;
+	const { collection, primaryKey, conflicts, choices } = options;
 	const fieldsStore = useFieldsStore();
-	const choices = getReferenceChoices(conflicts, options.choices);
 
 	const edits = cloneDeep(options.edits);
 	const rootOnlyIf = { ...options.rootOnlyIf };
@@ -524,28 +523,6 @@ export function getReferenceFields(
 	return relation?.meta?.one_collection_field
 		? { collectionField: relation.meta.one_collection_field, itemField: relation.field }
 		: null;
-}
-
-/**
- * The collection and the item of a many-to-any reference only make sense together: when both have a conflict,
- * the choice for the collection applies to the item too
- */
-function getReferenceChoices(conflicts: EditConflict[], choices: ConflictChoice[]): ConflictChoice[] {
-	return conflicts.map((conflict, index) => {
-		const choice = choices[index] ?? 'mine';
-		const reference = conflict.field ? getReferenceFields(conflict.collection, conflict.field) : null;
-
-		if (!reference || conflict.field !== reference.itemField) return choice;
-
-		const collectionIndex = conflicts.findIndex(
-			(other) =>
-				other.collection === conflict.collection &&
-				isSameKey(other.key, conflict.key) &&
-				other.field === reference.collectionField
-		);
-
-		return collectionIndex === -1 ? choice : choices[collectionIndex] ?? 'mine';
-	});
 }
 
 /**

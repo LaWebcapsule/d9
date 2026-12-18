@@ -15,7 +15,7 @@ import type { Item, PrimaryKey } from '../types/index.js';
  * Condition for a single field: `_sha256` is the digest (see `sha256Digest` in @wbce-d9/utils) of the value the
  * client based its edits on, `_eq` the value itself as the API returns it
  */
-export type OnlyIfCondition = { _sha256: string } | { _eq: unknown };
+type OnlyIfCondition = { _sha256: string } | { _eq: unknown };
 
 /**
  * Conditions the current field values have to meet for a mutation to be applied, by field
@@ -134,7 +134,7 @@ type DetectConflictsOptions = {
 	 * The items to check, with the conditions for each of them. A `null` key is an item that doesn't exist, eg. a
 	 * singleton, reported as unavailable.
 	 */
-	items: (ItemConditions | { key: null; onlyIf: OnlyIf })[];
+	items: { key: PrimaryKey | null; onlyIf: OnlyIf }[];
 	action: 'update' | 'delete';
 	emitEvents?: boolean | undefined;
 };
@@ -173,10 +173,11 @@ export async function detectConflicts(options: DetectConflictsOptions): Promise<
 	// themselves only reach users who could read them
 	validateConditionFields(schema, collection, fields);
 
+	const rowsByKey = new Map(rows.map((row) => [String(row[primaryKeyField]), row]));
 	const conflicts: Conflict[] = [];
 
 	for (const { key, onlyIf } of items) {
-		const row = rows.find((row) => isSameKey(row[primaryKeyField], key));
+		const row = rowsByKey.get(String(key));
 
 		if (!row) {
 			conflicts.push({ collection, key, action, type: 'unavailable' });
@@ -239,7 +240,7 @@ export function isUnavailable(conflicts: Conflict[] | undefined, collection: str
  * Only fields that are returned as they are stored can be compared. Called after the values were read with the
  * permissions of the user, so the errors don't tell users which fields exist or which ones are sensitive.
  */
-export function validateConditionFields(schema: SchemaOverview, collection: string, fields: string[]) {
+function validateConditionFields(schema: SchemaOverview, collection: string, fields: string[]) {
 	const collectionInfo = schema.collections[collection]!;
 
 	for (const field of fields) {

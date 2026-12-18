@@ -347,13 +347,6 @@ describe('resolveEditConflicts: many-to-any reference', () => {
 		resolveEditConflicts({ collection: 'articles', primaryKey: 1, edits: edits(), rootOnlyIf: {}, conflicts, choices })
 			.edits['blocks'].update[0];
 
-	test('the choice for the collection applies to the item', () => {
-		const block = resolve([changed('collection', 'code'), changed('item', '2')], ['theirs', 'mine']);
-
-		expect(block).not.toHaveProperty('collection');
-		expect(block).not.toHaveProperty('item');
-	});
-
 	test('keeping their item keeps their collection', () => {
 		const block = resolve([changed('item', '2')], ['theirs']);
 
@@ -362,7 +355,7 @@ describe('resolveEditConflicts: many-to-any reference', () => {
 	});
 
 	test('keeping my reference keeps both', () => {
-		const block = resolve([changed('collection', 'code'), changed('item', '2')], ['mine', 'theirs']);
+		const block = resolve([changed('collection', 'code'), changed('item', '2')], ['mine', 'mine']);
 
 		expect(block).toMatchObject({ collection: 'heroes', item: { id: 5, name: 'Mine' } });
 

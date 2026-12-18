@@ -159,6 +159,7 @@ import {
 	EditConflict,
 	META_KEY,
 	canReadAllItems,
+	getDeleteKey,
 	getManyToOneRelation,
 	getReferenceFields,
 	isEmptyAlterations,
@@ -603,6 +604,7 @@ function getListSummary(conflict: ItemRef): Group['summary'] {
 	if (conflict.key === null) return null;
 
 	const item = loadedValues?.get(conflict.collection, conflict.key);
+	if (!item) return null;
 
 	// The list of this item the item is in
 	const relation = relationsStore.relations.find(
@@ -616,8 +618,6 @@ function getListSummary(conflict: ItemRef): Group['summary'] {
 		relation?.related_collection && relation.meta?.one_field
 			? fieldsStore.getField(relation.related_collection, relation.meta.one_field)
 			: null;
-
-	if (!item) return null;
 
 	// Otherwise a many-to-one item, as the field that links to it shows it
 	const template =
@@ -668,7 +668,7 @@ function getJunctionRelated(conflict: ItemRef) {
 	if (!collection || !primaryKeyField) return null;
 
 	const value = row[junctionField];
-	const key = isPlainObject(value) ? value[primaryKeyField] : value;
+	const key = getDeleteKey(value, primaryKeyField);
 	if (key === undefined || key === null) return null;
 
 	return { collection, key };
@@ -824,44 +824,26 @@ async function getLastChangeFromItem(conflict: EditConflict): Promise<LastChange
 }
 
 async function getDeletion(conflict: EditConflict): Promise<LastChange> {
-	try {
-		const response = await api.get('/activity', {
-			params: {
-				filter: {
-					collection: { _eq: conflict.collection },
-					item: { _eq: String(conflict.key) },
-					action: { _eq: 'delete' },
-				},
-				sort: ['-id'],
-				fields: ['user', 'timestamp'],
-				limit: 1,
-			},
-		});
-
-		const activity = response.data.data[0];
-		if (!activity) return {};
-
-		return {
-			deleted: true,
-			...(activity.user ? { user: String(activity.user) } : {}),
-			...(activity.timestamp ? { timestamp: activity.timestamp } : {}),
-		};
-	} catch {
-		return {};
-	}
+	const deletion = await getLatestActivity(conflict, ['delete']);
+	return deletion ? { deleted: true, ...deletion } : {};
 }
 
 async function getLastChangeFromActivity(conflict: EditConflict): Promise<LastChange> {
 	// The latest activity the user can see is only the latest one when nothing is hidden from them
 	if (!canReadAllItems('directus_activity')) return {};
 
+	return (await getLatestActivity(conflict, ['create', 'update', 'delete'])) ?? {};
+}
+
+/** `null` when there's no such activity, or it can't be read */
+async function getLatestActivity(conflict: EditConflict, actions: string[]): Promise<LastChange | null> {
 	try {
 		const response = await api.get('/activity', {
 			params: {
 				filter: {
 					collection: { _eq: conflict.collection },
 					item: { _eq: String(conflict.key) },
-					action: { _in: ['create', 'update', 'delete'] },
+					action: { _in: actions },
 				},
 				sort: ['-id'],
 				fields: ['user', 'timestamp'],
@@ -870,13 +852,14 @@ async function getLastChangeFromActivity(conflict: EditConflict): Promise<LastCh
 		});
 
 		const activity = response.data.data[0];
+		if (!activity) return null;
 
 		return {
-			...(activity?.user ? { user: String(activity.user) } : {}),
-			...(activity?.timestamp ? { timestamp: activity.timestamp } : {}),
+			...(activity.user ? { user: String(activity.user) } : {}),
+			...(activity.timestamp ? { timestamp: activity.timestamp } : {}),
 		};
 	} catch {
-		return {};
+		return null;
 	}
 }
 
@@ -915,12 +898,8 @@ function getDisplayTemplate(collection: string): string | null {
  * The key of a many-to-one value, and the changes made to the related item, without the conditions
  */
 function getRelatedVersion(value: unknown, primaryKeyField: string) {
-	if (isPlainObject(value)) {
-		const item = value as Record<string, any>;
-		return { key: item[primaryKeyField] ?? null, edits: omit(item, META_KEY) };
-	}
-
-	return { key: (value as string | number | null | undefined) ?? null, edits: {} };
+	const key = getDeleteKey(value, primaryKeyField) ?? null;
+	return { key, edits: isPlainObject(value) ? omit(value as Record<string, any>, META_KEY) : {} };
 }
 
 // The related items of many-to-one fields with conflicts, as far as the user is allowed to read them

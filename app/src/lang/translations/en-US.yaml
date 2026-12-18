@@ -1408,9 +1408,6 @@ edit_conflicts:
     version to keep for each conflict, then save again.
   changed_by: Changed by {user} {time}
   deleted_by: Deleted by {user} {time}
-  changed: Changed
-  theirs: Their version
-  mine: My version
   keep_theirs: Keep their version
   keep_mine: Keep my version
   relinked: Someone else linked this to another item.

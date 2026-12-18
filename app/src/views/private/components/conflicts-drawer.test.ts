@@ -356,7 +356,7 @@ describe('unavailable items', () => {
 
 		expect(api.get).toHaveBeenCalledWith('/activity', {
 			params: expect.objectContaining({
-				filter: { collection: { _eq: 'articles' }, item: { _eq: '1' }, action: { _eq: 'delete' } },
+				filter: { collection: { _eq: 'articles' }, item: { _eq: '1' }, action: { _in: ['delete'] } },
 			}),
 		});
 

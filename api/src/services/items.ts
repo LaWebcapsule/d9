@@ -973,15 +973,17 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		);
 
 		const authorize = async (knex: Knex, keys: PrimaryKey[]) => {
-			if (!this.accountability || this.accountability.admin === true) return;
+			if (this.accountability && this.accountability.admin !== true) {
+				const authorizationService = new AuthorizationService({
+					accountability: this.accountability,
+					schema: this.schema,
+					knex,
+				});
 
-			const authorizationService = new AuthorizationService({
-				accountability: this.accountability,
-				schema: this.schema,
-				knex,
-			});
+				await authorizationService.checkAccess('delete', this.collection, keys);
+			}
 
-			await authorizationService.checkAccess('delete', this.collection, keys);
+			if (opts.preMutationException) throw opts.preMutationException;
 		};
 
 		const emitFilter = async (knex: Knex, keys: PrimaryKey[]) => {
@@ -1005,11 +1007,6 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		// conflict, not a permission error. Errors and filters (eg. flows sending mails) only follow the access check.
 		if (conditionalItems.length === 0) {
 			await authorize(this.knex, keys);
-
-			if (opts.preMutationException) {
-				throw opts.preMutationException;
-			}
-
 			await emitFilter(this.knex, keys);
 		}
 
@@ -1031,8 +1028,6 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				if (keys.length === 0) return;
 
 				await authorize(trx, keys);
-
-				if (opts.preMutationException) throw opts.preMutationException;
 
 				// The mutation that started the tree reports the conflicts and rolls back, nothing to delete or notify
 				if (found.length > 0) {
