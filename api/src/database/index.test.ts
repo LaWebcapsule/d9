@@ -1,6 +1,4 @@
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import env from '../env.js';
-import logger from '../logger.js';
 import getDatabase, { getDatabaseClient, getSchemaInspector } from './index.js';
 
 vi.mock('../env.js', () => {
@@ -23,44 +21,6 @@ afterAll(async () => {
 });
 
 describe('sqlite3', () => {
-	test('refuses a file: URI, which would open another file', () => {
-		const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
-			throw new Error('process.exit');
-		});
-
-		env['DB_FILENAME'] = 'file:data.db?mode=ro';
-
-		expect(() => getDatabase()).toThrow('process.exit');
-		expect(exit).toHaveBeenCalledWith(1);
-
-		env['DB_FILENAME'] = ':memory:';
-		exit.mockRestore();
-	});
-
-	test.each([[['OPEN_NOTREAL']], ['OPEN_URI']])('refuses DB_FLAGS=%j, as knex did with node-sqlite3', (flags) => {
-		const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
-			throw new Error('process.exit');
-		});
-
-		env['DB_FLAGS'] = flags;
-
-		expect(() => getDatabase()).toThrow('process.exit');
-		expect(exit).toHaveBeenCalledWith(1);
-
-		delete env['DB_FLAGS'];
-		exit.mockRestore();
-	});
-
-	test('starts with DB_FLAGS, which better-sqlite3 has no equivalent for', () => {
-		env['DB_FLAGS'] = ['OPEN_READWRITE', 'OPEN_CREATE'];
-
-		getDatabase();
-
-		expect(logger.warn).toHaveBeenCalledWith(`"DB_FLAGS" is ignored with "sqlite3".`);
-
-		delete env['DB_FLAGS'];
-	});
-
 	test('is reported as the sqlite client', () => {
 		expect(getDatabaseClient()).toBe('sqlite');
 	});

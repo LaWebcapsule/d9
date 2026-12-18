@@ -16,22 +16,6 @@ readTime: 4 min read
 2. Run `npm update`
 3. Run `npx d9 database migrate:latest` to update the DB
 
-### SQLite: better-sqlite3 driver
-
-Since `@wbce-d9/api` 12.10.0, `DB_CLIENT=sqlite3` uses the [better-sqlite3](https://github.com/WiseLibs/better-sqlite3)
-driver instead of node-sqlite3. Existing database files open and migrate with it. Before upgrading, check the following:
-
-- **Views and triggers.** Double-quoted text is always an identifier. node-sqlite3 read it as a string when it named no
-  column, so a stored view or trigger that relies on this (`SELECT "active" AS status` with no `active` column) fails
-  with `no such column` when it's used, and such a trigger makes every write it fires on fail. List them with
-  `SELECT type, name, sql FROM sqlite_master WHERE type IN ('view', 'trigger')` and recreate them with those strings in
-  single quotes, keeping the double quotes around column and table names. The same applies to raw SQL in extensions and
-  flows.
-- **`DB_FILENAME`** must be the path of the database file: d9 refuses to start when it begins with `file:`. `DB_FLAGS`
-  is ignored, but d9 still refuses to start with a flag that node-sqlite3 didn't accept.
-- **Extensions** that read `knex.client.config.client` get a client class instead of the `'sqlite3'` string, and the raw
-  connection is no longer a driver `Database`: queries run in a worker thread. `knex.client.dialect` is still `sqlite3`.
-
 ## Backing-up a Project
 
 1. Make a copy of the **files within each storage adapter**, and store them in a safe place.

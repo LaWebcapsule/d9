@@ -14,7 +14,7 @@ import type { DatabaseClient } from '../types/index.js';
 import { getConfigFromEnv } from '../utils/get-config-from-env.js';
 import { validateEnv } from '../utils/validate-env.js';
 import { getHelpers } from './helpers/index.js';
-import { getKnexClient, isSQLiteUri, SQLITE3_FLAGS } from './knex-client.js';
+import { getKnexClient } from './knex-client.js';
 
 let database: Knex | null = null;
 let inspector: SchemaInspector | null = null;
@@ -97,32 +97,16 @@ export default function getDatabase(): Knex {
 	};
 
 	if (client === 'sqlite3') {
-		if (isSQLiteUri(connectionConfig['filename'])) {
-			logger.error(`"DB_FILENAME" must be the path of the database file, not a "file:" URI.`);
-			process.exit(1);
-		}
-
-		if ('flags' in connectionConfig) {
-			const { flags } = connectionConfig;
-
-			if (!Array.isArray(flags) || flags.some((flag) => !SQLITE3_FLAGS.includes(flag))) {
-				logger.error(`"DB_FLAGS" must be a list of: ${SQLITE3_FLAGS.join(', ')}.`);
-				process.exit(1);
-			}
-
-			logger.warn(`"DB_FLAGS" is ignored with "sqlite3".`);
-		}
-
 		knexConfig.useNullAsDefault = true;
 
 		poolConfig.afterCreate = (conn: any, callback: any) => {
 			logger.trace('Enabling SQLite Foreign Keys support...');
 
-			conn
-				.pragma('foreign_keys = ON')
-				// better-sqlite3 waits 5 s for a lock, node-sqlite3 waited 1 s
-				.then(() => conn.pragma('busy_timeout = 1000'))
-				.then(() => callback(null, conn), callback);
+			conn.pragma('foreign_keys = ON');
+			// better-sqlite3 waits 5 s for a lock, node-sqlite3 waited 1 s
+			conn.pragma('busy_timeout = 1000');
+
+			callback(null, conn);
 		};
 	}
 

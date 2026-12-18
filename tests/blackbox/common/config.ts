@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import path, { dirname } from 'node:path';
+import { getKnexClient } from '../../../api/src/database/knex-client.ts';
 import { allVendors } from './get-dbs-to-test.ts';
 import { fileURLToPath } from 'node:url';
 
@@ -186,7 +187,7 @@ const config: Config = {
 			...knexConfig,
 		},
 		sqlite3: {
-			client: 'better-sqlite3',
+			client: getKnexClient('sqlite3'),
 			connection: {
 				filename: './test.db',
 			},

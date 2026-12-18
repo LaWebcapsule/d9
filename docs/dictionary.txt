@@ -100,7 +100,6 @@ autoscaling
 AWS
 backend
 Base64
-better-sqlite3
 buildout
 camelCase
 Capterra
