@@ -117,6 +117,9 @@ export default async function getASTFromQuery(
 
 		const alias = levelQuery.alias ?? {};
 
+		// The real name of a field: the one its alias points to, else the key itself
+		const getFieldName = (fieldKey: string) => (Object.hasOwn(alias, fieldKey) ? alias[fieldKey]! : fieldKey);
+
 		fields = await convertWildcards(parentCollection, fields, alias);
 
 		if (!fields || !Array.isArray(fields)) return [];
@@ -126,9 +129,7 @@ export default async function getASTFromQuery(
 		const relationalStructure: Record<string, string[] | anyNested> = Object.create(null);
 
 		for (const fieldKey of fields) {
-			let name = fieldKey;
-
-			if (Object.hasOwn(alias, fieldKey)) name = alias[fieldKey]!;
+			const name = getFieldName(fieldKey);
 
 			const isRelational =
 				name.includes('.') ||
@@ -202,9 +203,7 @@ export default async function getASTFromQuery(
 		}
 
 		for (const [fieldKey, nestedFields] of Object.entries(relationalStructure)) {
-			let fieldName = fieldKey;
-
-			if (Object.hasOwn(alias, fieldKey)) fieldName = alias[fieldKey]!;
+			const fieldName = getFieldName(fieldKey);
 
 			const relatedCollection = getRelatedCollection(parentCollection, fieldName);
 			const relation = getRelation(parentCollection, fieldName);
