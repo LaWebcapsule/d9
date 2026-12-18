@@ -5,7 +5,6 @@ import knex from 'knex';
 import { createTracker, MockClient, Tracker } from 'knex-mock-client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import emitter from '../emitter.js';
-import env from '../env.js';
 import { ForbiddenException } from '../exceptions/index.js';
 import { getPermissions } from '../utils/get-permissions.js';
 import { ActivityService } from './activity.js';
@@ -356,34 +355,6 @@ describe('Services / Activity', () => {
 			expect(tracker.history.insert.map((query) => query.sql)).toEqual([expect.stringContaining('directus_activity')]);
 			expect(tracker.history.transactions[0]!.state).toBe('committed');
 			expect(sendEmail).not.toBeCalled();
-		});
-
-		it('saves the notifications of several mentions whatever the batch mutation limit', async () => {
-			const otherId = '5b1a2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
-			vi.spyOn(UsersService.prototype, 'readOne').mockResolvedValue({ id: senderId });
-			vi.spyOn(UsersService.prototype, 'readMany').mockResolvedValue([{ id: mentionedId }, { id: otherId }]);
-			vi.spyOn(UsersService.prototype, 'readByQuery').mockResolvedValue([]);
-			const sendEmail = vi.spyOn(NotificationsService.prototype, 'sendEmail').mockResolvedValue();
-
-			tracker.on.insert('directus_activity').response([1]);
-			tracker.on.insert('directus_notifications').response([1]);
-
-			const service = new ActivityService({
-				knex: db,
-				schema: testSchema,
-				accountability: { user: senderId, role: null, admin: true },
-			});
-
-			const limit = env['MAX_BATCH_MUTATION'];
-			env['MAX_BATCH_MUTATION'] = 1;
-
-			try {
-				await expect(service.createOne({ ...comment, comment: `Hello @${mentionedId} @${otherId}` })).resolves.toBe(1);
-			} finally {
-				env['MAX_BATCH_MUTATION'] = limit;
-			}
-
-			expect(sendEmail).toBeCalledTimes(2);
 		});
 	});
 });

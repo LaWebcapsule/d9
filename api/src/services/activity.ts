@@ -51,7 +51,6 @@ export class ActivityService extends ItemsService {
 			await new ItemsService('directus_notifications', { knex: trx, schema: this.schema }).createMany(notifications, {
 				autoPurgeCache: false,
 				bypassEmitAction: (params) => nestedActionEvents.push(params),
-				bypassLimits: true,
 			});
 
 			return primaryKey;
