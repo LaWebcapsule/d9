@@ -46,6 +46,7 @@ export class ActivityService extends ItemsService {
 				bypassEmitAction: (params) => nestedActionEvents.push(params),
 			});
 
+			// Must stay after the comment creation, which checks the author's permissions
 			notifications = await this.mentionNotifications(data, trx);
 
 			await new ItemsService('directus_notifications', { knex: trx, schema: this.schema }).createMany(notifications, {
