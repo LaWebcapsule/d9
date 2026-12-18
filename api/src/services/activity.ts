@@ -2,7 +2,6 @@ import type { Accountability, Notification } from '@wbce-d9/types';
 import { Action } from '@wbce-d9/constants';
 import type { Knex } from 'knex';
 import { uniq } from 'lodash-es';
-import validateUUID from 'uuid-validate';
 import emitter from '../emitter.js';
 import env from '../env.js';
 import { ForbiddenException } from '../exceptions/forbidden.js';
@@ -34,14 +33,14 @@ export class ActivityService extends ItemsService {
 
 		// The comment and its notifications are saved together, the emails only go once both are committed
 		const key = await this.knex.transaction(async (trx) => {
-			const activityService = new ItemsService('directus_activity', {
+			const activityItemsService = new ItemsService('directus_activity', {
 				knex: trx,
 				schema: this.schema,
 				accountability: this.accountability,
 			});
 
 			// Action hooks and the cache purge only run once the transaction is committed, as in createMany
-			const primaryKey = await activityService.createOne(data, {
+			const primaryKey = await activityItemsService.createOne(data, {
 				...opts,
 				autoPurgeCache: false,
 				bypassEmitAction: (params) => nestedActionEvents.push(params),
@@ -92,7 +91,7 @@ export class ActivityService extends ItemsService {
 		const mentions = uniq(comment.match(usersRegExp) ?? []);
 		const mentionedIds = mentions.map((mention) => mention.substring(1));
 
-		if (mentionedIds.length === 0) return notifications;
+		if (!mentionedIds.length) return notifications;
 
 		// An unknown user and a user the author can't see get the same 403
 		const visibleUsers = await new UsersService({
@@ -153,9 +152,7 @@ export class ActivityService extends ItemsService {
 
 				for (const mention of mentions) {
 					const uuid = mention.substring(1);
-					// We only match on UUIDs in the first place. This is just an extra sanity check
-					if (validateUUID(uuid) === false) continue;
-					quote = quote.replace(new RegExp(mention, 'gm'), userPreviews[uuid] ?? '@Unknown User');
+					quote = quote.replaceAll(mention, userPreviews[uuid] ?? '@Unknown User');
 				}
 
 				quote = `> ${quote.replace(/\n+/gm, '\n> ')}`;
