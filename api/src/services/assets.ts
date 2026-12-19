@@ -22,6 +22,8 @@ import { getMilliseconds } from '../utils/get-milliseconds.js';
 import * as TransformationUtils from '../utils/transformations.js';
 import { AuthorizationService } from './authorization.js';
 
+let transformsInProgress = 0;
+
 export class AssetsService {
 	knex: Knex;
 	accountability: Accountability | null;
@@ -187,42 +189,19 @@ export class AssetsService {
 				);
 			}
 
-			const { queue, process } = sharp.counters();
-
-			if (queue + process > env['ASSETS_TRANSFORM_MAX_CONCURRENT']) {
+			// Counted as soon as it's admitted: sharp.counters() only sees a task once its source has been read
+			if (transformsInProgress > env['ASSETS_TRANSFORM_MAX_CONCURRENT']) {
 				throw new ServiceUnavailableException('Server too busy', {
 					service: 'files',
 				});
 			}
 
-			const transformer = sharp({
-				limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
-				sequentialRead: true,
-				failOn: env['ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL'],
-			});
-
-			transformer.timeout({
-				seconds: clamp(Math.round(getMilliseconds(env['ASSETS_TRANSFORM_TIMEOUT'], 0) / 1000), 1, 3600),
-			});
-
-			if (transforms.find((transform) => transform[0] === 'rotate') === undefined) transformer.rotate();
-
-			sharpTransforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
-
-			// Sharp validates synchronously: only open the stream once the request is known to be valid
-			const readStream = await storage.location(file.storage).read(file.filename_disk, range);
-
-			readStream.on('error', (e: Error) => {
-				logger.error(e, `Couldn't transform file ${file.id}`);
-				readStream.unpipe(transformer);
-			});
+			transformsInProgress++;
 
 			try {
-				await storage.location(file.storage).write(assetFilename, readStream.pipe(transformer), type);
-			} catch (error) {
-				readStream.destroy();
-
-				throw error;
+				await this.transformAsset(storage, file, transforms, sharpTransforms, assetFilename, type, range);
+			} finally {
+				transformsInProgress--;
 			}
 
 			return {
@@ -234,6 +213,46 @@ export class AssetsService {
 			const stat = await storage.location(file.storage).stat(file.filename_disk);
 
 			return { filename: file.filename_disk, file, stat };
+		}
+	}
+
+	private async transformAsset(
+		storage: StorageManager,
+		file: File,
+		transforms: Transformation[],
+		sharpTransforms: Transformation[],
+		assetFilename: string,
+		type: string,
+		range?: Range
+	): Promise<void> {
+		const transformer = sharp({
+			limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
+			sequentialRead: true,
+			failOn: env['ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL'],
+		});
+
+		transformer.timeout({
+			seconds: clamp(Math.round(getMilliseconds(env['ASSETS_TRANSFORM_TIMEOUT'], 0) / 1000), 1, 3600),
+		});
+
+		if (transforms.find((transform) => transform[0] === 'rotate') === undefined) transformer.rotate();
+
+		sharpTransforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
+
+		// Sharp validates synchronously: only open the stream once the request is known to be valid
+		const readStream = await storage.location(file.storage).read(file.filename_disk, range);
+
+		readStream.on('error', (e: Error) => {
+			logger.error(e, `Couldn't transform file ${file.id}`);
+			readStream.unpipe(transformer);
+		});
+
+		try {
+			await storage.location(file.storage).write(assetFilename, readStream.pipe(transformer), type);
+		} catch (error) {
+			readStream.destroy();
+
+			throw error;
 		}
 	}
 }
