@@ -30,7 +30,7 @@ export default async function init(): Promise<void> {
 	const dbClient = getDriverForClient(client)!;
 
 	const spinnerDriver = ora('Installing Database Driver...').start();
-	await execa('npm', ['install', dbClient, '--production']);
+	await execa('npm', ['install', dbClient === 'sqlite3' ? 'better-sqlite3' : dbClient, '--production']);
 	spinnerDriver.stop();
 
 	let attemptsRemaining = 5;
