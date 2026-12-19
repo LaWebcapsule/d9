@@ -802,7 +802,7 @@ describe('Integration Tests', () => {
 				expect(tracker.history.select[0]!.bindings).toStrictEqual([rawItems[0]!.id, 100]);
 
 				expect(tracker.history.select[0]!.sql).toBe(
-					`select (select count(*) from "${childTable}" where "uploaded_by" = "${table}"."id") AS "items_count", "${table}"."id" from "${table}" where ("${table}"."id" = ?) order by "${table}"."id" asc limit ?`
+					`select (select count(*) from "${childTable}" where "${childTable}"."uploaded_by" = "${table}"."id") AS "items_count", "${table}"."id" from "${table}" where ("${table}"."id" = ?) order by "${table}"."id" asc limit ?`
 				);
 
 				expect(response).toStrictEqual({ items_count: 1 });
@@ -861,7 +861,7 @@ describe('Integration Tests', () => {
 				expect(tracker.history.select[0]!.bindings).toStrictEqual([rawItems[0]!.id, 100]);
 
 				expect(tracker.history.select[0]!.sql).toBe(
-					`select (select count(*) from "${childTable}" where "uploaded_by" = "${table}"."id" and (("${childTable}"."title" like '%child%'))) AS "items_count", "${table}"."id" from "${table}" where ("${table}"."id" = ?) order by "${table}"."id" asc limit ?`
+					`select (select count(*) from "${childTable}" where "${childTable}"."uploaded_by" = "${table}"."id" and (("${childTable}"."title" like '%child%'))) AS "items_count", "${table}"."id" from "${table}" where ("${table}"."id" = ?) order by "${table}"."id" asc limit ?`
 				);
 
 				expect(response).toStrictEqual({ items_count: 1 });
@@ -1468,11 +1468,93 @@ describe('Integration Tests', () => {
 				new RegExp(
 					`select "${table}"."id", "${table}"."name" from "${table}" inner join ` +
 						`\\(select distinct "${table}"."id", "${table}"."id" as "sort_.{5}" from "${table}" left join "${otherTable}" as ".{5}" ` +
-						`on "${table}"."id" = ".{5}"."uploaded_by" where ".{5}"."title" = \\? order by "${table}"."id" asc limit \\?\\) as "inner" ` +
-						`on "${table}"."id" = "inner"."id" order by "inner"."sort_.{5}" asc`
+						`on "${table}"."id" = ".{5}"."uploaded_by" where ".{5}"."title" = \\? order by "${table}"."id" asc limit \\?\\) as "directus_inner" ` +
+						`on "${table}"."id" = "directus_inner"."id" order by "directus_inner"."sort_.{5}" asc`
 				)
 			);
 		});
+
+		it.each(Object.keys(schemas))('%s aggregates without a subquery on nested m2o level', async (schema) => {
+			const table = schemas[schema].tables[0];
+			const otherTable = schemas[schema].tables[1];
+
+			tracker.on.select(otherTable).responseOnce([{ count: 1 }]);
+
+			const itemsService = new ItemsService(otherTable, {
+				knex: db,
+				accountability: { role: 'admin', admin: true },
+				schema: schemas[schema].schema,
+			});
+
+			await itemsService.readByQuery({
+				aggregate: { count: ['*'] },
+				filter: { uploaded_by: { name: { _eq: 'something' } } },
+			});
+
+			expect(tracker.history.select.length).toBe(1);
+
+			expect(tracker.history.select[0]!.sql).toMatch(
+				new RegExp(
+					`^select count\\(\\*\\) as "count" from "${otherTable}" ` +
+						`left join "${table}" as ".{5}" on "${otherTable}"."uploaded_by" = ".{5}"."id" where ".{5}"."name" = \\? limit \\?$`
+				)
+			);
+		});
+
+		it.each(Object.keys(schemas))('%s aggregates distinct items on nested o2m level', async (schema) => {
+			const table = schemas[schema].tables[0];
+			const otherTable = schemas[schema].tables[1];
+
+			tracker.on.select(table).responseOnce([{ count: 1 }]);
+
+			const itemsService = new ItemsService(table, {
+				knex: db,
+				accountability: { role: 'admin', admin: true },
+				schema: schemas[schema].schema,
+			});
+
+			await itemsService.readByQuery({
+				aggregate: { count: ['*'] },
+				filter: { items: { title: { _eq: 'something' } } },
+			});
+
+			expect(tracker.history.select.length).toBe(1);
+			expect(tracker.history.select[0]!.bindings).toStrictEqual(['something', 100]);
+
+			expect(tracker.history.select[0]!.sql).toMatch(
+				new RegExp(
+					`^select count\\(\\*\\) as "count" from "${table}" inner join ` +
+						`\\(select distinct "${table}"."id" from "${table}" left join "${otherTable}" as ".{5}" ` +
+						`on "${table}"."id" = ".{5}"."uploaded_by" where ".{5}"."title" = \\?\\) as "directus_inner" ` +
+						`on "${table}"."id" = "directus_inner"."id" limit \\?$`
+				)
+			);
+		});
+
+		it.each(Object.keys(schemas))(
+			'%s aggregates without a subquery when the sort also crosses a to-many relation',
+			async (schema) => {
+				const table = schemas[schema].tables[0];
+
+				tracker.on.select(table).responseOnce([{ count: 1 }]);
+
+				const itemsService = new ItemsService(table, {
+					knex: db,
+					accountability: { role: 'admin', admin: true },
+					schema: schemas[schema].schema,
+				});
+
+				await itemsService.readByQuery({
+					aggregate: { count: ['*'] },
+					group: ['id'],
+					sort: ['items.title'],
+					filter: { items: { title: { _eq: 'something' } } },
+				});
+
+				expect(tracker.history.select.length).toBe(1);
+				expect(tracker.history.select[0]!.sql).not.toContain('inner join');
+			}
+		);
 	});
 
 	describe('update and delete by query', () => {
@@ -1639,8 +1721,8 @@ describe('Integration Tests', () => {
 						`inner join \\(select distinct "${table}"."id", ".{5}"."title" as "sort_.{5}", ` +
 						`row_number\\(\\) over \\(partition by "${table}"."id" order by ".{5}"."title" asc\\) as "directus_row_number" from "${table}" ` +
 						`left join "${otherTable}" as ".{5}" on "${table}"."id" = ".{5}"."uploaded_by" order by ".{5}"."title" asc limit \\?\\)` +
-						` as "inner" on "${table}"."id" = "inner"."id" ` +
-						`where "inner"."directus_row_number" = \\? order by "inner"."sort_.{5}" asc limit \\?`
+						` as "directus_inner" on "${table}"."id" = "directus_inner"."id" ` +
+						`where "directus_inner"."directus_row_number" = \\? order by "directus_inner"."sort_.{5}" asc limit \\?`
 				)
 			);
 		});

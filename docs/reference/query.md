@@ -380,6 +380,10 @@ The following aggregation functions are available in d9:
 | `max`           | Return the highest value in the field                         |
 | `countAll`      | Equivalent to `?aggregate[count]=*` (GraphQL only)            |
 
+Aggregates run on the items that match the filter and the role's permissions. An item that matches through several
+related items (one-to-many, many-to-many or many-to-any) is counted once. This doesn't apply when the query is also
+sorted by a field of such a relation: the aggregates then run on one row per related item.
+
 ### Grouping
 
 By default, the above aggregation functions run on the whole dataset. To allow for more flexible reporting, you can
