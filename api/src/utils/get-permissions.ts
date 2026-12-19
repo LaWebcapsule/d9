@@ -1,5 +1,6 @@
 import type { Accountability, Permission, SchemaOverview } from '@wbce-d9/types';
 import { deepMap, parseFilter, parseJSON, parsePreset } from '@wbce-d9/utils';
+import type { Knex } from 'knex';
 import { cloneDeep } from 'lodash-es';
 import hash from 'object-hash';
 import { getCache, getCacheValue, getSystemCache, setCacheValue, setSystemCache } from '../cache.js';
@@ -12,8 +13,8 @@ import { UsersService } from '../services/users.js';
 import { mergePermissions } from '../utils/merge-permissions.js';
 import { mergePermissionsForShare } from './merge-permissions-for-share.js';
 
-export async function getPermissions(accountability: Accountability, schema: SchemaOverview) {
-	const database = getDatabase();
+export async function getPermissions(accountability: Accountability, schema: SchemaOverview, trx?: Knex) {
+	const database = trx ?? getDatabase();
 	const { cache } = getCache();
 
 	let permissions: Permission[] = [];
@@ -21,6 +22,8 @@ export async function getPermissions(accountability: Accountability, schema: Sch
 	const { user, role, app, admin, share_scope } = accountability;
 	const cacheKey = `permissions-${hash({ user, role, app, admin, share_scope })}`;
 
+	// Within a transaction the cache still serves the committed permissions, so the transaction must not change them;
+	// data read through the transaction can still be rolled back, so it is never written to the shared cache
 	if (cache && env['CACHE_PERMISSIONS'] !== false) {
 		let cachedPermissions;
 
@@ -52,10 +55,10 @@ export async function getPermissions(accountability: Accountability, schema: Sch
 				permissions = parsedPermissions;
 
 				const filterContext = containDynamicData
-					? await getFilterContext(schema, accountability, requiredPermissionData)
+					? await getFilterContext(schema, accountability, requiredPermissionData, database)
 					: {};
 
-				if (containDynamicData && env['CACHE_ENABLED'] !== false) {
+				if (containDynamicData && env['CACHE_ENABLED'] !== false && !trx) {
 					await setCacheValue(cache, `filterContext-${hash({ user, role, permissions })}`, filterContext);
 				}
 
@@ -96,10 +99,10 @@ export async function getPermissions(accountability: Accountability, schema: Sch
 		}
 
 		const filterContext = containDynamicData
-			? await getFilterContext(schema, accountability, requiredPermissionData)
+			? await getFilterContext(schema, accountability, requiredPermissionData, database)
 			: {};
 
-		if (cache && env['CACHE_PERMISSIONS'] !== false) {
+		if (cache && env['CACHE_PERMISSIONS'] !== false && !trx) {
 			await setSystemCache(cacheKey, { permissions, containDynamicData });
 
 			if (containDynamicData && env['CACHE_ENABLED'] !== false) {
@@ -172,9 +175,14 @@ function parsePermissions(permissions: any[]) {
 	return { permissions, requiredPermissionData, containDynamicData };
 }
 
-async function getFilterContext(schema: SchemaOverview, accountability: Accountability, requiredPermissionData: any) {
-	const usersService = new UsersService({ schema });
-	const rolesService = new RolesService({ schema });
+async function getFilterContext(
+	schema: SchemaOverview,
+	accountability: Accountability,
+	requiredPermissionData: any,
+	database: Knex
+) {
+	const usersService = new UsersService({ knex: database, schema });
+	const rolesService = new RolesService({ knex: database, schema });
 
 	const filterContext: Record<string, any> = {};
 

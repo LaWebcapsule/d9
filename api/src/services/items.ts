@@ -887,6 +887,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		}
 
 		await this.knex.transaction(async (trx) => {
+			await this.beforeDelete(keys, trx);
 			await trx(this.collection).whereIn(primaryKeyField, keys).delete();
 
 			if (this.accountability && this.schema.collections[this.collection]!.accountability !== null) {
@@ -941,6 +942,14 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 		}
 
 		return keys;
+	}
+
+	/**
+	 * Runs inside the delete transaction, after the permission check, right before the rows are deleted.
+	 * Override it to clean up related rows: a refused delete never runs it, a failed delete rolls it back.
+	 */
+	protected async beforeDelete(_keys: PrimaryKey[], _trx: Knex.Transaction): Promise<void> {
+		// Nothing to clean up by default
 	}
 
 	/**
