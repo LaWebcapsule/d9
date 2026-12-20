@@ -1,10 +1,8 @@
 ---
-'@wbce-d9/api': minor
+'@wbce-d9/api': patch
 ---
 
-security: an aliased field with the "conceal" or "hash" special could be returned unmasked when a relation had its own
-aliases in `deep`, or through an alias of the query used in a related collection (GHSA-x5h9-gjch-p4pc). Aliases now only
-apply to the level where they are defined.
-
-Breaking: an alias of the query no longer applies to the fields of a related collection. Use the `_alias` of the
-relation in `deep` instead: `fields=author.n&deep[author][_alias][n]=name`.
+security: fixed aliased fields with the "conceal" or "hash" special returned unmasked (GHSA-x5h9-gjch-p4pc). This
+happened when a relation had its own aliases in `deep`, or through an alias of the query used in a related collection.
+Aliases now only apply to the level where they are defined: use the `_alias` of the relation in `deep` instead, f.e.
+`fields=author.n&deep[author][_alias][n]=name`.
