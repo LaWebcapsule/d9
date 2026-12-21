@@ -553,7 +553,7 @@ function removeTemporaryFields(
 
 			for (const child of ast.children[relatedCollection]!) {
 				if (child.type === 'field' || child.type === 'functionField') {
-					fields[relatedCollection]!.push(child.name);
+					fields[relatedCollection]!.push(child.fieldKey);
 				} else {
 					fields[relatedCollection]!.push(child.fieldKey);
 					nestedCollectionNodes[relatedCollection]!.push(child);

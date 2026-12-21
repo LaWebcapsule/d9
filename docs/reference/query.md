@@ -480,6 +480,9 @@ Aliases allow you rename fields on the fly, and request the same nested data set
 It is only possible to alias same level fields.\
 Alias for nested fields, f.e. `field.nested`, will not work.
 
+The aliases of the query don't apply to the fields of a related collection: use `_alias` in `deep` instead, f.e.
+`?fields=author.n&deep[author][_alias][n]=name`.
+
 :::
 
 ### REST API
