@@ -1,5 +1,13 @@
 # directus9
 
+## 12.0.35
+
+### Patch Changes
+
+- Updated dependencies
+  [[`9e74ea7`](https://github.com/LaWebcapsule/d9/commit/9e74ea7ec66ae03f704589d448876c2812ad2073)]:
+  - @wbce-d9/api@12.10.1
+
 ## 12.0.34
 
 ### Patch Changes

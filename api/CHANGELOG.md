@@ -1,5 +1,16 @@
 # @wbce-d9/api
 
+## 12.10.1
+
+### Patch Changes
+
+- [#569](https://github.com/LaWebcapsule/d9/pull/569)
+  [`9e74ea7`](https://github.com/LaWebcapsule/d9/commit/9e74ea7ec66ae03f704589d448876c2812ad2073) - security: fixed
+  aliased fields with the "conceal" or "hash" special returned unmasked (GHSA-x5h9-gjch-p4pc). This happened when a
+  relation had its own aliases in `deep`, or through an alias of the query used in a related collection. Aliases now
+  only apply to the level where they are defined: use the `_alias` of the relation in `deep` instead, f.e.
+  `fields=author.n&deep[author][_alias][n]=name`.
+
 ## 12.10.0
 
 ### Minor Changes
