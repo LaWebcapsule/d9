@@ -53,6 +53,25 @@ const roleRelation: Relation = {
 	},
 };
 
+const itemRelation: Relation = {
+	collection: 'notes',
+	field: 'item',
+	related_collection: null,
+	schema: null,
+	meta: {
+		id: 2,
+		many_collection: 'notes',
+		many_field: 'item',
+		one_collection: null,
+		one_field: null,
+		one_collection_field: 'collection',
+		one_allowed_collections: ['directus_users'],
+		one_deselect_action: 'nullify',
+		junction_field: null,
+		sort_field: null,
+	},
+};
+
 const schema: SchemaOverview = {
 	collections: {
 		directus_users: collection('directus_users', [
@@ -61,8 +80,9 @@ const schema: SchemaOverview = {
 			field('role', ['m2o']),
 		]),
 		directus_roles: collection('directus_roles', [field('id'), field('users', ['o2m'], 'alias')]),
+		notes: collection('notes', [field('id'), field('collection'), field('item')]),
 	},
-	relations: [roleRelation],
+	relations: [roleRelation, itemRelation],
 };
 
 let db: Knex;
@@ -80,6 +100,12 @@ beforeAll(async () => {
 		table.string('role');
 	});
 
+	await db.schema.createTable('notes', (table) => {
+		table.string('id').primary();
+		table.string('collection');
+		table.string('item');
+	});
+
 	await db('directus_roles').insert({ id: 'role-1' });
 
 	await db('directus_users').insert({
@@ -87,14 +113,16 @@ beforeAll(async () => {
 		password: 'RAW-HASH',
 		role: 'role-1',
 	});
+
+	await db('notes').insert({ id: 'note-1', collection: 'directus_users', item: 'user-1' });
 });
 
 afterAll(async () => {
 	await db.destroy();
 });
 
-async function read(rawQuery: Record<string, any>) {
-	const ast = await getASTFromQuery('directus_users', sanitizeQuery(rawQuery), schema);
+async function read(rawQuery: Record<string, any>, collection = 'directus_users') {
+	const ast = await getASTFromQuery(collection, sanitizeQuery(rawQuery), schema);
 	return await runAST(ast, schema, { knex: db });
 }
 
@@ -113,5 +141,17 @@ describe('concealed fields read through an alias (GHSA-x5h9-gjch-p4pc)', () => {
 		const items = await read({ fields: 'id,role.users.x', alias: { x: 'password' } });
 
 		expect(JSON.stringify(items)).not.toContain('RAW-HASH');
+	});
+
+	test('are returned under their alias and masked in an any-to-one collection', async () => {
+		const items = await read(
+			{
+				fields: 'item:directus_users.i,item:directus_users.s',
+				deep: { 'item:directus_users': { _alias: { i: 'id', s: 'password' } } },
+			},
+			'notes'
+		);
+
+		expect(items).toEqual([{ item: { i: 'user-1', s: '**********' } }]);
 	});
 });
