@@ -3,6 +3,7 @@ import type { Knex } from 'knex';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import path from 'path';
+import { getKnexClient } from '../../database/knex-client.js';
 import type { Driver } from '../../types/index.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -53,7 +54,7 @@ export default function createDBConnection(client: Driver, credentials: Credenti
 	}
 
 	const knexConfig: Knex.Config = {
-		client: client,
+		client: getKnexClient(client),
 		connection: connection,
 		seeds: {
 			extension: 'js',
