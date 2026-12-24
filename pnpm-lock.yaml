@@ -70,8 +70,8 @@ catalogs:
       specifier: 2.0.0
       version: 2.0.0
     axios:
-      specifier: ^1.20.0
-      version: 1.20.0
+      specifier: ^1.22.0
+      version: 1.23.0
     chalk:
       specifier: 5.2.0
       version: 5.2.0
@@ -377,7 +377,7 @@ importers:
         version: 3.2.4
       axios:
         specifier: 'catalog:'
-        version: 1.20.0
+        version: 1.23.0
       busboy:
         specifier: 1.6.0
         version: 1.6.0
@@ -971,7 +971,7 @@ importers:
         version: 3.39.0
       axios:
         specifier: 'catalog:'
-        version: 1.20.0
+        version: 1.23.0
       babel-loader:
         specifier: ^9.2.1
         version: 9.2.1(@babel/core@7.29.7)(webpack@5.104.1(esbuild@0.28.1))
@@ -1134,7 +1134,7 @@ importers:
         version: 7.0.4
       vitepress:
         specifier: 1.6.4
-        version: 1.6.4(@algolia/client-search@5.48.1)(@types/node@25.2.3)(axios@1.20.0)(postcss@8.5.31)(qrcode@1.5.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.83.0)(search-insights@2.17.3)(sortablejs@1.14.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.8.3)
+        version: 1.6.4(@algolia/client-search@5.48.1)(@types/node@25.2.3)(axios@1.23.0)(postcss@8.5.31)(qrcode@1.5.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.83.0)(search-insights@2.17.3)(sortablejs@1.14.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.8.3)
       vue:
         specifier: 3.5.44
         version: 3.5.44(typescript@5.9.3)
@@ -1174,7 +1174,7 @@ importers:
         version: link:../types
       axios:
         specifier: 'catalog:'
-        version: 1.20.0
+        version: 1.23.0
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -1709,7 +1709,7 @@ importers:
         version: 7.10.0
       axios:
         specifier: 'catalog:'
-        version: 1.20.0
+        version: 1.23.0
       globby:
         specifier: 12.0.0
         version: 12.0.0
@@ -5119,8 +5119,8 @@ packages:
     resolution: {integrity: sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==}
     engines: {node: '>= 0.4'}
 
-  axios@1.20.0:
-    resolution: {integrity: sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==}
+  axios@1.23.0:
+    resolution: {integrity: sha512-S/cGPf+AbgUwF3JU0/oGMEcYCKIcO7srHhHN+Y72g1cP/3pk/S0a7jF8plEXjc+d4QxmTshmK3m7tvSYnEYuCQ==}
 
   babel-loader@9.2.1:
     resolution: {integrity: sha512-fqe8naHt46e0yIdkjUZYqddSXfej3AHajX+CSO5X7oy0EmPc6o5Xh+RClNoHjnieWz9AW4kZxW9yyFMhVB1QLA==}
@@ -8922,10 +8922,6 @@ packages:
     resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
     engines: {node: '>= 0.10'}
 
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
-
   pstree.remy@1.1.8:
     resolution: {integrity: sha512-77DZwxQmxKnu3aR542U+X8FypNzbfJ+C5XQDk3uWjWxn6151aIMGthWYRXTqT1E5oJvg+ljaa2OJi+VfvCOQ8w==}
 
@@ -10385,8 +10381,8 @@ packages:
   vue-component-type-helpers@2.2.12:
     resolution: {integrity: sha512-YbGqHZ5/eW4SnkPNR44mKVc6ZKQoRs/Rux1sxC6rdwXb4qpbOSYfDr9DsTHolOTGmIKgM9j141mZbBeg05R1pw==}
 
-  vue-component-type-helpers@3.4.1:
-    resolution: {integrity: sha512-kQnhP/qB9F6tWk3vzGXXXYFBbLSDn8KGM+V1TkxzCPJCdcXyArxKUpcJwFoUDUzJ6fnBoXlcxX+RYPeNupQeBg==}
+  vue-component-type-helpers@3.4.4:
+    resolution: {integrity: sha512-+UnAbTiMIaUl9WftpaJo9AcoZFinI6WDFH095S/CaSlbcP/fuPtKWEfk3V62CiK07m/hz5ZwT+5GA2cn95Yn7g==}
 
   vue-demi@0.14.10:
     resolution: {integrity: sha512-nMZBOwuzabUO0nLgIcc6rycZEebF6eeUfaiQx9+WSk8e29IbLvPU9feI6tqW4kTo3hvoYAJkMh8n8D0fuISphg==}
@@ -13345,7 +13341,7 @@ snapshots:
       ts-dedent: 2.2.0
       type-fest: 2.19.0
       vue: 3.5.44(typescript@5.9.3)
-      vue-component-type-helpers: 3.4.1
+      vue-component-type-helpers: 3.4.4
 
   '@szmarczak/http-timer@4.0.6':
     dependencies:
@@ -14182,13 +14178,13 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@vueuse/integrations@12.8.2(axios@1.20.0)(focus-trap@7.8.0)(qrcode@1.5.1)(sortablejs@1.14.0)(typescript@5.9.3)':
+  '@vueuse/integrations@12.8.2(axios@1.23.0)(focus-trap@7.8.0)(qrcode@1.5.1)(sortablejs@1.14.0)(typescript@5.9.3)':
     dependencies:
       '@vueuse/core': 12.8.2(typescript@5.9.3)
       '@vueuse/shared': 12.8.2(typescript@5.9.3)
       vue: 3.5.44(typescript@5.9.3)
     optionalDependencies:
-      axios: 1.20.0
+      axios: 1.23.0
       focus-trap: 7.8.0
       qrcode: 1.5.1
       sortablejs: 1.14.0
@@ -14561,12 +14557,11 @@ snapshots:
     dependencies:
       possible-typed-array-names: 1.1.0
 
-  axios@1.20.0:
+  axios@1.23.0:
     dependencies:
       follow-redirects: 1.16.2
       form-data: 4.0.6
       https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -17267,7 +17262,7 @@ snapshots:
 
   mailgun.js@8.2.2:
     dependencies:
-      axios: 1.20.0
+      axios: 1.23.0
       base-64: 1.0.0
       url-join: 4.0.1
     transitivePeerDependencies:
@@ -18791,8 +18786,6 @@ snapshots:
     dependencies:
       forwarded: 0.2.0
       ipaddr.js: 1.9.1
-
-  proxy-from-env@2.1.0: {}
 
   pstree.remy@1.1.8: {}
 
@@ -20578,7 +20571,7 @@ snapshots:
       terser: 5.51.4
       yaml: 2.8.3
 
-  vitepress@1.6.4(@algolia/client-search@5.48.1)(@types/node@25.2.3)(axios@1.20.0)(postcss@8.5.31)(qrcode@1.5.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.83.0)(search-insights@2.17.3)(sortablejs@1.14.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.8.3):
+  vitepress@1.6.4(@algolia/client-search@5.48.1)(@types/node@25.2.3)(axios@1.23.0)(postcss@8.5.31)(qrcode@1.5.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.83.0)(search-insights@2.17.3)(sortablejs@1.14.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.8.3):
     dependencies:
       '@docsearch/css': 3.8.2
       '@docsearch/js': 3.8.2(@algolia/client-search@5.48.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(search-insights@2.17.3)
@@ -20591,7 +20584,7 @@ snapshots:
       '@vue/devtools-api': 7.7.9
       '@vue/shared': 3.5.28
       '@vueuse/core': 12.8.2(typescript@5.9.3)
-      '@vueuse/integrations': 12.8.2(axios@1.20.0)(focus-trap@7.8.0)(qrcode@1.5.1)(sortablejs@1.14.0)(typescript@5.9.3)
+      '@vueuse/integrations': 12.8.2(axios@1.23.0)(focus-trap@7.8.0)(qrcode@1.5.1)(sortablejs@1.14.0)(typescript@5.9.3)
       focus-trap: 7.8.0
       mark.js: 8.11.1
       minisearch: 7.2.0
@@ -20741,7 +20734,7 @@ snapshots:
 
   vue-component-type-helpers@2.2.12: {}
 
-  vue-component-type-helpers@3.4.1: {}
+  vue-component-type-helpers@3.4.4: {}
 
   vue-demi@0.14.10(vue@3.5.44(typescript@5.9.3)):
     dependencies:
