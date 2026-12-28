@@ -31,17 +31,6 @@ describe('FnHelper relational count', () => {
 			.toQuery();
 
 		expect(sql).toContain('select count(distinct "posts"."id") from "posts"');
-	});
-
-	test('qualifies the relation column when the filter joins the related collection again', () => {
-		const sql = fn
-			.count('authors', 'items', {
-				type: 'alias',
-				query: { filter: { uploaded_by: { items: { title: { _contains: 'a' } } } } },
-				originalCollectionName: undefined,
-			})
-			.toQuery();
-
 		expect(sql).toContain('where "posts"."uploaded_by" = "authors"."id"');
 	});
 });

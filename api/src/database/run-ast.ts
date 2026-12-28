@@ -265,13 +265,8 @@ async function getDBQuery(
 			const innerQuery = knex.select(`${table}.${primaryKey}`).distinct().from(table);
 			const { hasMultiRelationalFilter } = applyFilter(knex, schema, innerQuery, filter, table, {});
 
-			// A sort across a to-many relation would join every related row once the filter is moved to the subquery
-			const hasMultiRelationalSort =
-				queryCopy.sort &&
-				applySort(knex, schema, knex.from(table), queryCopy.sort, table, {}, true)?.hasMultiRelationalSort;
-
 			// A filter across a to-many relation joins it: aggregate the distinct items it matches, not the joined rows
-			if (hasMultiRelationalFilter && !hasMultiRelationalSort) {
+			if (hasMultiRelationalFilter) {
 				flatQuery.innerJoin(
 					knex.raw('??', innerQuery.as(INNER_QUERY_ALIAS)),
 					`${table}.${primaryKey}`,

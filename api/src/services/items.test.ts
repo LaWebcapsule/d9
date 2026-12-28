@@ -1530,31 +1530,6 @@ describe('Integration Tests', () => {
 				)
 			);
 		});
-
-		it.each(Object.keys(schemas))(
-			'%s aggregates without a subquery when the sort also crosses a to-many relation',
-			async (schema) => {
-				const table = schemas[schema].tables[0];
-
-				tracker.on.select(table).responseOnce([{ count: 1 }]);
-
-				const itemsService = new ItemsService(table, {
-					knex: db,
-					accountability: { role: 'admin', admin: true },
-					schema: schemas[schema].schema,
-				});
-
-				await itemsService.readByQuery({
-					aggregate: { count: ['*'] },
-					group: ['id'],
-					sort: ['items.title'],
-					filter: { items: { title: { _eq: 'something' } } },
-				});
-
-				expect(tracker.history.select.length).toBe(1);
-				expect(tracker.history.select[0]!.sql).not.toContain('inner join');
-			}
-		);
 	});
 
 	describe('update and delete by query', () => {
