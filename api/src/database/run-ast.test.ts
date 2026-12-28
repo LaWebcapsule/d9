@@ -3,6 +3,7 @@ import knex, { type Knex } from 'knex';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import getASTFromQuery from '../utils/get-ast-from-query.js';
 import { sanitizeQuery } from '../utils/sanitize-query.js';
+import { getKnexClient } from './knex-client.js';
 import runAST from './run-ast.js';
 
 function field(name: string, special: string[] = [], type: FieldOverview['type'] = 'string'): FieldOverview {
@@ -88,7 +89,7 @@ const schema: SchemaOverview = {
 let db: Knex;
 
 beforeAll(async () => {
-	db = knex({ client: 'sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+	db = knex({ client: getKnexClient('sqlite3'), connection: { filename: ':memory:' }, useNullAsDefault: true });
 
 	await db.schema.createTable('directus_roles', (table) => {
 		table.string('id').primary();
