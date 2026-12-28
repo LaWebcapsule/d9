@@ -1,5 +1,44 @@
 # @wbce-d9/api
 
+## 12.10.1
+
+### Patch Changes
+
+- [#569](https://github.com/LaWebcapsule/d9/pull/569)
+  [`9e74ea7`](https://github.com/LaWebcapsule/d9/commit/9e74ea7ec66ae03f704589d448876c2812ad2073) - security: fixed
+  aliased fields with the "conceal" or "hash" special returned unmasked (GHSA-x5h9-gjch-p4pc). This happened when a
+  relation had its own aliases in `deep`, or through an alias of the query used in a related collection. Aliases now
+  only apply to the level where they are defined: use the `_alias` of the relation in `deep` instead, f.e.
+  `fields=author.n&deep[author][_alias][n]=name`.
+
+## 12.10.0
+
+### Minor Changes
+
+- [#523](https://github.com/LaWebcapsule/d9/pull/523)
+  [`05c7d6b`](https://github.com/LaWebcapsule/d9/commit/05c7d6b3e8c85bab61078d2388f923041c3342aa) - `GET` and
+  `HEAD /assets/:id` now answer conditional requests: responses carry a weak `ETag` and a matching `If-None-Match` gets
+  a `304 Not Modified` without streaming the file. `If-Modified-Since` alone still returns the file. The `Last-Modified`
+  header is now also sent on SQLite, where it was silently missing, and is no longer sent for presets (`?key=`), which
+  can change under the same key.
+
+  System presets are no longer altered by the requests that use them: `format: 'auto'` is negotiated on every request
+  instead of keeping the format of the first one, and a new variant is no longer generated on every request.
+
+  Following [RFC 9110 §14.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2), `Range` is now evaluated after
+  the preconditions, so a matching `If-None-Match` gets a `304` whatever the range. A transformation requested with a
+  `Range` is no longer generated from a truncated source.
+
+### Patch Changes
+
+- [#564](https://github.com/LaWebcapsule/d9/pull/564)
+  [`e936477`](https://github.com/LaWebcapsule/d9/commit/e9364774e72172ce553fe314655d4b378d12b47e) - security: A refused
+  request no longer leaves side effects behind (GHSA-mc26-xjjg-h6mv): deleting a flow without permission no
+  (GHSA-p623-wgx3-wxp8) longer detaches its operations from each other, deleting a user without permission no longer
+  clears the sender of their notifications, and a refused comment no longer notifies or emails the users it mentions. A
+  mention on a missing item no longer notifies anyone, admins included, and mentioning a user the author can't see
+  refuses the comment with `403`
+
 ## 12.9.5
 
 ### Patch Changes
