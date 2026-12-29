@@ -2,6 +2,7 @@ import { FailedValidationException } from '@wbce-d9/exceptions';
 import type { Query } from '@wbce-d9/types';
 import { getSimpleHash, toArray } from '@wbce-d9/utils';
 import jwt from 'jsonwebtoken';
+import type { Knex } from 'knex';
 import { isEmpty } from 'lodash-es';
 import { performance } from 'perf_hooks';
 import getDatabase from '../database/index.js';
@@ -312,10 +313,12 @@ export class UsersService extends ItemsService {
 			(opts || (opts = {})).preMutationException = err;
 		}
 
-		await this.knex('directus_notifications').update({ sender: null }).whereIn('sender', keys);
-
 		await super.deleteMany(keys, opts);
 		return keys;
+	}
+
+	protected override async beforeDelete(keys: PrimaryKey[], trx: Knex.Transaction): Promise<void> {
+		await trx('directus_notifications').update({ sender: null }).whereIn('sender', keys);
 	}
 
 	async inviteUser(email: string | string[], role: string, url: string | null, subject?: string | null): Promise<void> {

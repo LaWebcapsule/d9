@@ -1,7 +1,28 @@
 import sharp from 'sharp';
 import { describe, expect, test } from 'vitest';
-import type { Transformation } from '../types/index.js';
-import { capResizeAfterTrim, getMaxOutputDimension } from './transformations.js';
+import type { File, Transformation, TransformationParams } from '../types/index.js';
+import { capResizeAfterTrim, getMaxOutputDimension, resolvePreset } from './transformations.js';
+
+describe('resolvePreset', () => {
+	test('leaves its input untouched', () => {
+		const input: TransformationParams = {
+			key: 'preset',
+			format: 'webp',
+			width: 64,
+			transforms: [['blur', 1]],
+		};
+
+		const copy = structuredClone(input);
+
+		expect(resolvePreset(input, { type: 'image/png' } as File)).toEqual([
+			['blur', 1],
+			['toFormat', 'webp', { quality: undefined }],
+			['resize', { width: 64, height: undefined, fit: undefined, withoutEnlargement: undefined }],
+		]);
+
+		expect(input).toEqual(copy);
+	});
+});
 
 describe('getMaxOutputDimension', () => {
 	test.each<[string, any[][], number]>([

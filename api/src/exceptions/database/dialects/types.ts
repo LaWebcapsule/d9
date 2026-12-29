@@ -39,7 +39,6 @@ export type OracleError = {
 
 export type SQLiteError = {
 	message: string;
-	errno: number;
 	code: string;
 };
 

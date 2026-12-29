@@ -41,7 +41,7 @@ describe('Services / FieldsService', () => {
 describe('Database / GeometryHelper', () => {
 	it.each([
 		['postgres', GeometryHelperPostgres, 'pg'],
-		['sqlite', GeometryHelperSQLite, 'sqlite3'],
+		['sqlite', GeometryHelperSQLite, 'better-sqlite3'],
 	] as const)('%s only writes known geometry subtypes into the column type', (_, Helper, client) => {
 		const db = knex({ client, useNullAsDefault: true });
 		const helper = new Helper(db);

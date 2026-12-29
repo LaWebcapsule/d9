@@ -38,13 +38,29 @@ export abstract class FnHelper extends DatabaseHelper {
 			throw new Error(`Field ${collectionName}.${column} isn't a nested relational collection`);
 		}
 
-		let countQuery = this.knex
-			.count('*')
+		const countQuery = this.knex
 			.from(relation.collection)
-			.where(relation.field, '=', this.knex.raw(`??.??`, [table, currentPrimary]));
+			.where(`${relation.collection}.${relation.field}`, '=', this.knex.raw(`??.??`, [table, currentPrimary]));
+
+		let hasMultiRelationalFilter = false;
 
 		if (options?.query?.filter) {
-			countQuery = applyFilter(this.knex, this.schema, countQuery, options.query.filter, relation.collection, {}).query;
+			hasMultiRelationalFilter = applyFilter(
+				this.knex,
+				this.schema,
+				countQuery,
+				options.query.filter,
+				relation.collection,
+				{}
+			).hasMultiRelationalFilter;
+		}
+
+		if (hasMultiRelationalFilter) {
+			// A filter across a to-many relation joins it: count the distinct related items, not the joined rows
+			const relatedPrimary = this.schema.collections[relation.collection]!.primary;
+			countQuery.countDistinct(`${relation.collection}.${relatedPrimary}`);
+		} else {
+			countQuery.count('*');
 		}
 
 		return this.knex.raw('(' + countQuery.toQuery() + ')');
