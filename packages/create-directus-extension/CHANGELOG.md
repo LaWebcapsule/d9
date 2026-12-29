@@ -1,5 +1,12 @@
 # @wbce-d9/create-directus-extension
 
+## 9.26.23
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @wbce-d9/extensions-sdk@10.2.2
+
 ## 9.26.22
 
 ### Patch Changes
