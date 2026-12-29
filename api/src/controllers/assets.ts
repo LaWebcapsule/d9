@@ -2,8 +2,11 @@ import type { Range } from '@wbce-d9/storage';
 import { parseJSON } from '@wbce-d9/utils';
 import contentDisposition from 'content-disposition';
 import { Router } from 'express';
+import fresh from 'fresh';
 import helmet from 'helmet';
 import { merge, pick } from 'lodash-es';
+import type { Readable } from 'node:stream';
+import hash from 'object-hash';
 import { ASSET_TRANSFORM_QUERY_KEYS, SYSTEM_ASSET_ALLOW_LIST } from '../constants.js';
 import getDatabase from '../database/index.js';
 import env from '../env.js';
@@ -93,7 +96,11 @@ router.get(
 		];
 
 		// For use in the next request handler
-		res.locals['shortcuts'] = [...SYSTEM_ASSET_ALLOW_LIST, ...(assetSettings.storage_asset_presets || [])];
+		res.locals['shortcuts'] = [
+			...structuredClone(SYSTEM_ASSET_ALLOW_LIST),
+			...(assetSettings.storage_asset_presets || []),
+		];
+
 		res.locals['transformation'] = transformation;
 
 		if (
@@ -150,6 +157,8 @@ router.get(
 			vary.push('Accept');
 		}
 
+		const isHead = req.method.toLowerCase() === 'head';
+
 		let range: Range | undefined = undefined;
 
 		if (req.headers.range) {
@@ -170,13 +179,78 @@ router.get(
 			}
 		}
 
-		const isHead = req.method.toLowerCase() === 'head';
+		// Last-Modified only has a one-second resolution, so a replacement within that second would match it
+		const isConditional = Boolean(req.headers['if-none-match']);
 
-		const asset = isHead
-			? await service.getAssetInfo(id, transformation, range)
-			: await service.getAsset(id, transformation, range);
+		const asset = await service.getAssetInfo(id, transformation);
 
-		const { stream, file, stat } = asset;
+		// Identifies the stored object served: the filename carries the resolved transformations
+		const etag = `W/"${hash({
+			id,
+			modified_on: asset.file.modified_on,
+			filesize: asset.file.filesize,
+			type: asset.file.type,
+			stored_on: asset.stat.modified,
+			filename: asset.filename,
+		})}"`;
+
+		// Caches update the stored headers from a 304, so it must not carry the application-wide policy
+		const setContentSecurityPolicy = (type: string | null) => {
+			helmet.contentSecurityPolicy(
+				merge(
+					{
+						useDefaults: false,
+						directives: {
+							defaultSrc: ["'none'"],
+							// form-action doesn't fall back to default-src
+							formAction: ["'none'"],
+							// Serve assets from an opaque origin, except PDFs which browsers refuse to render when sandboxed
+							...(type !== 'application/pdf' ? { sandbox: [] } : {}),
+						},
+					},
+					getConfigFromEnv('ASSETS_CONTENT_SECURITY_POLICY')
+				)
+			)(req, res, (err?: unknown) => {
+				if (err) throw err;
+			});
+		};
+
+		// If-Modified-Since is ignored when If-None-Match is present (RFC 9110 13.1.3), which req.fresh doesn't do
+		const isFresh =
+			isConditional &&
+			fresh({ 'if-none-match': req.headers['if-none-match'], 'cache-control': req.headers['cache-control'] }, { etag });
+
+		const setCacheHeaders = () => {
+			res.setHeader('Cache-Control', getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true));
+			res.setHeader('Vary', vary.join(', '));
+			res.setHeader('ETag', etag);
+
+			// A preset can be edited under the same key, which only the ETag accounts for
+			if (res.locals['transformation'].key) return;
+
+			const lastModified = new Date(asset.file.modified_on);
+
+			if (!Number.isNaN(lastModified.getTime())) {
+				res.setHeader('Last-Modified', lastModified.toUTCString());
+			}
+		};
+
+		if (isFresh) {
+			setCacheHeaders();
+			setContentSecurityPolicy(asset.file.type);
+			return res.status(304).end();
+		}
+
+		// Range is evaluated after the preconditions (RFC 9110 14.2), and like S3, a HEAD gets the headers of the GET
+		if (range) service.checkRange(range, asset.stat.size);
+
+		let stream: Readable | undefined;
+
+		if (!isHead) stream = await asset.read(range);
+
+		setCacheHeaders();
+
+		const { file, stat } = asset;
 
 		const filename = req.params['filename'] ?? file.filename_download;
 		res.attachment(filename);
@@ -184,33 +258,7 @@ router.get(
 		res.setHeader('X-Content-Type-Options', 'nosniff');
 		res.setHeader('Accept-Ranges', 'bytes');
 
-		helmet.contentSecurityPolicy(
-			merge(
-				{
-					useDefaults: false,
-					directives: {
-						defaultSrc: ["'none'"],
-						// form-action doesn't fall back to default-src
-						formAction: ["'none'"],
-						// Serve assets from an opaque origin, except PDFs which browsers refuse to render when sandboxed
-						...(file.type !== 'application/pdf' ? { sandbox: [] } : {}),
-					},
-				},
-				getConfigFromEnv('ASSETS_CONTENT_SECURITY_POLICY')
-			)
-		)(req, res, (err?: unknown) => {
-			if (err) throw err;
-		});
-
-		res.setHeader('Cache-Control', getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true));
-		res.setHeader('Vary', vary.join(', '));
-
-		const unixTime = Date.parse(file.modified_on);
-
-		if (!Number.isNaN(unixTime)) {
-			const lastModifiedDate = new Date(unixTime);
-			res.setHeader('Last-Modified', lastModifiedDate.toUTCString());
-		}
+		setContentSecurityPolicy(file.type);
 
 		if (range) {
 			res.setHeader('Content-Range', `bytes ${range.start}-${range.end || stat.size - 1}/${stat.size}`);
@@ -246,6 +294,8 @@ router.get(
 				res.removeHeader('Content-Type');
 				res.removeHeader('Content-Disposition');
 				res.removeHeader('Cache-Control');
+				res.removeHeader('ETag');
+				res.removeHeader('Last-Modified');
 
 				res.status(500).json({
 					errors: [

@@ -9,11 +9,12 @@ import type { SQLiteError } from './types.js';
 // - Sqlite doesn't have a max range for numbers, so no ValueOutOfRangeException
 
 export function extractError(error: SQLiteError): SQLiteError | Error {
-	if (error.message.includes('SQLITE_CONSTRAINT: NOT NULL')) {
+	if (error.code === 'SQLITE_CONSTRAINT_NOTNULL') {
 		return notNullConstraint(error);
 	}
 
-	if (error.message.includes('SQLITE_CONSTRAINT: UNIQUE')) {
+	// A primary key violation is reported as "UNIQUE constraint failed: table.column"
+	if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' || error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
 		const errorParts = error.message.split(' ');
 		const [table, column] = errorParts[errorParts.length - 1]!.split('.');
 
@@ -25,7 +26,7 @@ export function extractError(error: SQLiteError): SQLiteError | Error {
 		});
 	}
 
-	if (error.message.includes('SQLITE_CONSTRAINT: FOREIGN KEY')) {
+	if (error.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
 		/**
 		 * NOTE:
 		 * SQLite doesn't return any useful information in it's foreign key constraint failed error, so

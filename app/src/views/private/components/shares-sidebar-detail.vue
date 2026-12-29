@@ -150,14 +150,14 @@ export default defineComponent({
 		async function input(data: any) {
 			if (!data) return;
 
-			data.collection = props.collection;
-			data.item = props.primaryKey;
-
 			try {
 				if (shareToEdit.value === '+') {
-					await api.post('/shares', data);
+					await api.post('/shares', { ...data, collection: props.collection, item: props.primaryKey });
 				} else {
-					await api.patch(`/shares/${shareToEdit.value}`, data);
+					// The shared item and the primary key (added by drawer-item) can't be updated: sending them would be
+					// rejected for roles that can only update the other fields of their shares
+					const { id: _id, collection: _collection, item: _item, ...edits } = data;
+					await api.patch(`/shares/${shareToEdit.value}`, edits);
 				}
 
 				await refresh();

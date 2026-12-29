@@ -1,5 +1,45 @@
 # @wbce-d9/app
 
+## 11.5.2
+
+### Patch Changes
+
+- [#558](https://github.com/LaWebcapsule/d9/pull/558)
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a) - security: bump
+  dompurify to 3.5.1 (GHSA-hrxw-jjj6-2g2j / CVE-2026-144292, GHSA-qm7q-q8h9-jg8q / CVE-2026-140391)
+
+- [#558](https://github.com/LaWebcapsule/d9/pull/558)
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a) - security: bump
+  vue-i18n and @intlify/core-base to 11.4.29 (GHSA-9qc3-h48f-7h96 / CVE-2026-144408, GHSA-786j-gfwp-vhm5 /
+  CVE-2026-144406)
+
+- [#557](https://github.com/LaWebcapsule/d9/pull/557)
+  [`d5dfa2f`](https://github.com/LaWebcapsule/d9/commit/d5dfa2f6588483d0de5caa530de87cf4cf6166d7) - Fixed "Download Page
+  as CSV", which did nothing since the alias fields rework: relational values are now read from their alias in the table
+  layout, and from their field key in the cards, calendar and map layouts
+
+## 11.5.1
+
+### Patch Changes
+
+- [#552](https://github.com/LaWebcapsule/d9/pull/552)
+  [`fb931fe`](https://github.com/LaWebcapsule/d9/commit/fb931fe15f60f7fe69a775114db0c8d0c7d2234c) - security: Fixed
+  stored cross-site scripting through the project color (GHSA-788p-cvgf-q973): the app wrote `project_color` unescaped
+  into the markup of its generated favicon. The favicon now only uses a hex color, from the project color or else from
+  `--primary`, and falls back to the default purple otherwise. The login page applies the same rule before deriving its
+  colors, so an invalid color no longer breaks it. The `project_color` system field also gets a validation rule, so
+  saving the settings with a `project_color` that isn't a hex color (`#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`) is
+  refused.
+
+- [#554](https://github.com/LaWebcapsule/d9/pull/554)
+  [`395ce45`](https://github.com/LaWebcapsule/d9/commit/395ce45bca21c38b0506143abd55439c96a5f1d2) - security: the
+  recommended app permissions no longer let a role change the creator or the shared item of its shares
+  (GHSA-7h45-q5jx-7r87, CVE-2026-129239, CVE-2025-24353, GHSA-475w-4rwx-54gv) (GHSA-7h45-q5jx-7r87 / CVE-2026-129239).
+  Existing roles are not updated: the role page shows a warning when a role is affected, with the steps to fix it.
+
+  The recommended create permission of shares no longer includes the fields set by the system (id, times_used,
+  date_created, user_created).
+
 ## 11.5.0
 
 ### Minor Changes

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 
-<title>{{ projectName }} Email Service</title>
+<title>{{ projectName | escape }} Email Service</title>
 
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -125,8 +125,8 @@ blockquote > p {
 						<tbody>
 							<tr>
 								<td align="left" valign="top" style="-webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; mso-table-lspace:0pt; mso-table-rspace:0pt; padding:0 0 30px 0">
-									<table><tbody><tr><td align="center" valign="middle" style="background-color:{{ projectColor }};max-width:48px;max-height:48px;border-radius:4px;padding:6px;">
-										<img id="logo" src="{{ projectLogo }}" alt="{{ projectName }} Logo" width="40" height="auto" border="0" style="-ms-interpolation-mode:bicubic; border:0; height:40px; line-height:100%; outline:none; text-decoration:none; display:block; width:40px; object-fit:contain;">
+									<table><tbody><tr><td align="center" valign="middle" style="background-color:{{ projectColor | escape }};max-width:48px;max-height:48px;border-radius:4px;padding:6px;">
+										<img id="logo" src="{{ projectLogo | escape }}" alt="{{ projectName | escape }} Logo" width="40" height="auto" border="0" style="-ms-interpolation-mode:bicubic; border:0; height:40px; line-height:100%; outline:none; text-decoration:none; display:block; width:40px; object-fit:contain;">
 									</td></tr></tbody></table>
 								</td>
 							</tr>
@@ -142,7 +142,7 @@ blockquote > p {
 							<tr>
 								<td align="center" valign="middle" style="-webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; mso-table-lspace:0pt; mso-table-rspace:0pt; padding:25px 0; font-family:Open Sans, Helvetica, Arial, sans-serif; color:#FFFFFE">
 									<p style="margin-bottom: 1em; color: #A2B5CD;font-size: 12px; line-height: 16px;">
-										Sent by the team at {{ projectName }}{% if url %} — <a style="-webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; text-decoration:none; color:#A2B5CD" href="{{ url }}" target="_blank">Manage Your Account</a>{% endif %}<br>
+										Sent by the team at {{ projectName | escape }}{% if url %} — <a style="-webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; text-decoration:none; color:#A2B5CD" href="{{ url | escape }}" target="_blank">Manage Your Account</a>{% endif %}<br>
 										{% block footer %}{% endblock %}
 									</p>
 								</td>

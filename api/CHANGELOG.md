@@ -1,5 +1,88 @@
 # @wbce-d9/api
 
+## 12.10.1
+
+### Patch Changes
+
+- [#569](https://github.com/LaWebcapsule/d9/pull/569)
+  [`9e74ea7`](https://github.com/LaWebcapsule/d9/commit/9e74ea7ec66ae03f704589d448876c2812ad2073) - security: fixed
+  aliased fields with the "conceal" or "hash" special returned unmasked (GHSA-x5h9-gjch-p4pc). This happened when a
+  relation had its own aliases in `deep`, or through an alias of the query used in a related collection. Aliases now
+  only apply to the level where they are defined: use the `_alias` of the relation in `deep` instead, f.e.
+  `fields=author.n&deep[author][_alias][n]=name`.
+
+## 12.10.0
+
+### Minor Changes
+
+- [#523](https://github.com/LaWebcapsule/d9/pull/523)
+  [`05c7d6b`](https://github.com/LaWebcapsule/d9/commit/05c7d6b3e8c85bab61078d2388f923041c3342aa) - `GET` and
+  `HEAD /assets/:id` now answer conditional requests: responses carry a weak `ETag` and a matching `If-None-Match` gets
+  a `304 Not Modified` without streaming the file. `If-Modified-Since` alone still returns the file. The `Last-Modified`
+  header is now also sent on SQLite, where it was silently missing, and is no longer sent for presets (`?key=`), which
+  can change under the same key.
+
+  System presets are no longer altered by the requests that use them: `format: 'auto'` is negotiated on every request
+  instead of keeping the format of the first one, and a new variant is no longer generated on every request.
+
+  Following [RFC 9110 §14.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2), `Range` is now evaluated after
+  the preconditions, so a matching `If-None-Match` gets a `304` whatever the range. A transformation requested with a
+  `Range` is no longer generated from a truncated source.
+
+### Patch Changes
+
+- [#564](https://github.com/LaWebcapsule/d9/pull/564)
+  [`e936477`](https://github.com/LaWebcapsule/d9/commit/e9364774e72172ce553fe314655d4b378d12b47e) - security: A refused
+  request no longer leaves side effects behind (GHSA-mc26-xjjg-h6mv): deleting a flow without permission no
+  (GHSA-p623-wgx3-wxp8) longer detaches its operations from each other, deleting a user without permission no longer
+  clears the sender of their notifications, and a refused comment no longer notifies or emails the users it mentions. A
+  mention on a missing item no longer notifies anyone, admins included, and mentioning a user the author can't see
+  refuses the comment with `403`
+
+## 12.9.5
+
+### Patch Changes
+
+- [#558](https://github.com/LaWebcapsule/d9/pull/558)
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a) - security: bump
+  @aws-sdk/client-sesv2, @aws-sdk/client-s3 and @aws-sdk/lib-storage to 3.1189.0, which no longer depend on
+  fast-xml-parser (GHSA-7cfw-w2rf-f3jc / CVE-2026-141469, GHSA-474x-hrwr-fgx4 / CVE-2026-126066)
+
+- [#555](https://github.com/LaWebcapsule/d9/pull/555)
+  [`c98ea84`](https://github.com/LaWebcapsule/d9/commit/c98ea84b9e52c4e74de8ba49c36e2927418218a1) - Added
+  `AUTH_<PROVIDER>_DEFAULT_REDIRECT_URL` (OpenID and OAuth2): URL to redirect to when `/auth/login/<provider>/callback`
+  can't retrieve the login redirect set by `/auth/login/<provider>`. Without it, d9 redirects to `/admin/login`, as
+  OpenID already did (OAuth2 used to return a 401 error).
+- Updated dependencies [[`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a),
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a),
+  [`de76585`](https://github.com/LaWebcapsule/d9/commit/de765851b2272e423c0f4d64e67757178321855a),
+  [`d5dfa2f`](https://github.com/LaWebcapsule/d9/commit/d5dfa2f6588483d0de5caa530de87cf4cf6166d7)]:
+  - @wbce-d9/storage-driver-s3@10.0.9
+  - @wbce-d9/app@11.5.2
+
+## 12.9.4
+
+### Patch Changes
+
+- [#552](https://github.com/LaWebcapsule/d9/pull/552)
+  [`fb931fe`](https://github.com/LaWebcapsule/d9/commit/fb931fe15f60f7fe69a775114db0c8d0c7d2234c) - security: Escaped
+  the project name, color, logo and URL in the bundled mail templates (GHSA-788p-cvgf-q973), so a project setting can no
+  longer inject markup into the emails sent by d9. The project color, which is written into a `style` attribute, is only
+  used when it is a hex color and otherwise replaced by the default color. The `html` body of the base layout is still
+  rendered as is.
+
+- [#552](https://github.com/LaWebcapsule/d9/pull/552)
+  [`fb931fe`](https://github.com/LaWebcapsule/d9/commit/fb931fe15f60f7fe69a775114db0c8d0c7d2234c) - security: Fixed
+  stored cross-site scripting through the project color (GHSA-788p-cvgf-q973): the app wrote `project_color` unescaped
+  into the markup of its generated favicon. The favicon now only uses a hex color, from the project color or else from
+  `--primary`, and falls back to the default purple otherwise. The login page applies the same rule before deriving its
+  colors, so an invalid color no longer breaks it. The `project_color` system field also gets a validation rule, so
+  saving the settings with a `project_color` that isn't a hex color (`#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`) is
+  refused.
+- Updated dependencies [[`fb931fe`](https://github.com/LaWebcapsule/d9/commit/fb931fe15f60f7fe69a775114db0c8d0c7d2234c),
+  [`395ce45`](https://github.com/LaWebcapsule/d9/commit/395ce45bca21c38b0506143abd55439c96a5f1d2)]:
+  - @wbce-d9/app@11.5.1
+
 ## 12.9.3
 
 ### Patch Changes

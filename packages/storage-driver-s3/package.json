@@ -1,6 +1,6 @@
 {
 	"name": "@wbce-d9/storage-driver-s3",
-	"version": "10.0.8",
+	"version": "10.0.9",
 	"type": "module",
 	"scripts": {
 		"build": "tsc --build",
@@ -32,8 +32,8 @@
 		"@wbce-d9/storage": "workspace:*",
 		"@wbce-d9/utils": "workspace:*",
 		"@aws-sdk/abort-controller": "3.357.0",
-		"@aws-sdk/client-s3": "3.1062.0",
-		"@aws-sdk/lib-storage": "3.1062.0"
+		"@aws-sdk/client-s3": "3.1189.0",
+		"@aws-sdk/lib-storage": "3.1189.0"
 	},
 	"devDependencies": {
 		"@ngneat/falso": "catalog:",

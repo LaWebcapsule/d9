@@ -46,6 +46,14 @@ fields:
     interface: select-color
     note: $t:field_options.directus_settings.project_color_note
     width: half
+    # Rendered into the favicon markup and the mail templates, so only a hex color is accepted
+    validation:
+      _or:
+        - project_color:
+            _null: true
+        - project_color:
+            _regex: '^#([0-9a-fA-F]{3,4}|([0-9a-fA-F]{2}){3,4})$'
+    validation_message: $t:field_options.directus_settings.project_color_validation
 
   - field: project_logo
     interface: file
