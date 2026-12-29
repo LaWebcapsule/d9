@@ -1,4 +1,4 @@
-import type { Range, Stat, StorageManager } from '@wbce-d9/storage';
+import type { Range, Stat } from '@wbce-d9/storage';
 import type { Accountability } from '@wbce-d9/types';
 import type { Knex } from 'knex';
 import { clamp } from 'lodash-es';
@@ -22,6 +22,8 @@ import { getMilliseconds } from '../utils/get-milliseconds.js';
 import * as TransformationUtils from '../utils/transformations.js';
 import { AuthorizationService } from './authorization.js';
 
+let transformsInProgress = 0;
+
 export class AssetsService {
 	knex: Knex;
 	accountability: Accountability | null;
@@ -37,34 +39,37 @@ export class AssetsService {
 		id: string,
 		transformation: TransformationParams,
 		range?: Range
-	): Promise<{ stream: Readable; file: any; stat: Stat }> {
-		const storage = await getStorage();
-		const { file, filename, stat } = await this.resolveAsset(storage, id, transformation, range);
+	): Promise<{ stream: Readable; file: any; filename: string; stat: Stat }> {
+		const { read, ...assetInfo } = await this.getAssetInfo(id, transformation);
 
-		return {
-			stream: await storage.location(file.storage).read(filename, range),
-			file,
-			stat,
-		};
+		if (range) this.checkRange(range, assetInfo.stat.size);
+
+		return { ...assetInfo, stream: await read(range) };
 	}
 
 	async getAssetInfo(
 		id: string,
-		transformation: TransformationParams,
-		range?: Range
-	): Promise<{ file: any; stat: Stat; stream?: never }> {
-		const storage = await getStorage();
-		const { file, stat } = await this.resolveAsset(storage, id, transformation, range);
+		transformation: TransformationParams
+	): Promise<{ file: any; filename: string; stat: Stat; read: (range?: Range) => Promise<Readable>; stream?: never }> {
+		const { file, filename, stat } = await this.resolveAsset(id, transformation);
 
-		return { file, stat };
+		// Bound to the object resolved under the accountability, which the caller can't swap for another
+		const location = file.storage;
+
+		const read = async (range?: Range) => {
+			const storage = await getStorage();
+			return storage.location(location).read(filename, range);
+		};
+
+		return { file, filename, stat, read };
 	}
 
 	private async resolveAsset(
-		storage: StorageManager,
 		id: string,
-		transformation: TransformationParams,
-		range?: Range
+		transformation: TransformationParams
 	): Promise<{ file: any; filename: string; stat: Stat }> {
+		const storage = await getStorage();
+
 		const publicSettings = await this.knex
 			.select('project_logo', 'public_background', 'public_foreground')
 			.from('directus_settings')
@@ -92,44 +97,6 @@ export class AssetsService {
 		const exists = await storage.location(file.storage).exists(file.filename_disk);
 
 		if (!exists) throw new ForbiddenException();
-
-		if (range) {
-			const missingRangeLimits = range.start === undefined && range.end === undefined;
-			const endBeforeStart = range.start !== undefined && range.end !== undefined && range.end <= range.start;
-			const startOverflow = range.start !== undefined && range.start >= file.filesize;
-			const endUnderflow = range.end !== undefined && range.end <= 0;
-
-			if (missingRangeLimits || endBeforeStart || startOverflow || endUnderflow) {
-				throw new RangeNotSatisfiableException(range);
-			}
-
-			const lastByte = file.filesize - 1;
-
-			if (range.end) {
-				if (range.start === undefined) {
-					// fetch chunk from tail
-					range.start = file.filesize - range.end;
-					range.end = lastByte;
-				}
-
-				if (range.end >= file.filesize) {
-					// fetch entire file
-					range.end = lastByte;
-				}
-			}
-
-			if (range.start) {
-				if (range.end === undefined) {
-					// fetch entire file
-					range.end = lastByte;
-				}
-
-				if (range.start < 0) {
-					// fetch file from head
-					range.start = 0;
-				}
-			}
-		}
 
 		const type = file.type;
 		const transforms = TransformationUtils.resolvePreset(transformation, file);
@@ -187,42 +154,19 @@ export class AssetsService {
 				);
 			}
 
-			const { queue, process } = sharp.counters();
-
-			if (queue + process > env['ASSETS_TRANSFORM_MAX_CONCURRENT']) {
+			// Counted as soon as it's admitted: sharp.counters() only sees a task once its source has been read
+			if (transformsInProgress > env['ASSETS_TRANSFORM_MAX_CONCURRENT']) {
 				throw new ServiceUnavailableException('Server too busy', {
 					service: 'files',
 				});
 			}
 
-			const transformer = sharp({
-				limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
-				sequentialRead: true,
-				failOn: env['ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL'],
-			});
-
-			transformer.timeout({
-				seconds: clamp(Math.round(getMilliseconds(env['ASSETS_TRANSFORM_TIMEOUT'], 0) / 1000), 1, 3600),
-			});
-
-			if (transforms.find((transform) => transform[0] === 'rotate') === undefined) transformer.rotate();
-
-			sharpTransforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
-
-			// Sharp validates synchronously: only open the stream once the request is known to be valid
-			const readStream = await storage.location(file.storage).read(file.filename_disk, range);
-
-			readStream.on('error', (e: Error) => {
-				logger.error(e, `Couldn't transform file ${file.id}`);
-				readStream.unpipe(transformer);
-			});
+			transformsInProgress++;
 
 			try {
-				await storage.location(file.storage).write(assetFilename, readStream.pipe(transformer), type);
-			} catch (error) {
-				readStream.destroy();
-
-				throw error;
+				await this.transformAsset(file, transforms, sharpTransforms, assetFilename, type);
+			} finally {
+				transformsInProgress--;
 			}
 
 			return {
@@ -234,6 +178,84 @@ export class AssetsService {
 			const stat = await storage.location(file.storage).stat(file.filename_disk);
 
 			return { filename: file.filename_disk, file, stat };
+		}
+	}
+
+	private async transformAsset(
+		file: File,
+		transforms: Transformation[],
+		sharpTransforms: Transformation[],
+		assetFilename: string,
+		type: string
+	): Promise<void> {
+		const storage = await getStorage();
+
+		const transformer = sharp({
+			limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
+			sequentialRead: true,
+			failOn: env['ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL'],
+		});
+
+		transformer.timeout({
+			seconds: clamp(Math.round(getMilliseconds(env['ASSETS_TRANSFORM_TIMEOUT'], 0) / 1000), 1, 3600),
+		});
+
+		if (transforms.find((transform) => transform[0] === 'rotate') === undefined) transformer.rotate();
+
+		sharpTransforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
+
+		// Sharp validates synchronously: only open the stream once the request is known to be valid
+		const readStream = await storage.location(file.storage).read(file.filename_disk);
+
+		readStream.on('error', (e: Error) => {
+			logger.error(e, `Couldn't transform file ${file.id}`);
+			readStream.unpipe(transformer);
+		});
+
+		try {
+			await storage.location(file.storage).write(assetFilename, readStream.pipe(transformer), type);
+		} catch (error) {
+			readStream.destroy();
+
+			throw error;
+		}
+	}
+
+	checkRange(range: Range, size: number) {
+		const missingRangeLimits = range.start === undefined && range.end === undefined;
+		const endBeforeStart = range.start !== undefined && range.end !== undefined && range.end <= range.start;
+		const startOverflow = range.start !== undefined && range.start >= size;
+		const endUnderflow = range.end !== undefined && range.end <= 0;
+
+		if (missingRangeLimits || endBeforeStart || startOverflow || endUnderflow) {
+			throw new RangeNotSatisfiableException(range);
+		}
+
+		const lastByte = size - 1;
+
+		if (range.end) {
+			if (range.start === undefined) {
+				// fetch chunk from tail
+				range.start = size - range.end;
+				range.end = lastByte;
+			}
+
+			if (range.end >= size) {
+				// fetch entire file
+				range.end = lastByte;
+			}
+		}
+
+		if (range.start) {
+			if (range.end === undefined) {
+				// fetch entire file
+				range.end = lastByte;
+			}
+
+			if (range.start < 0) {
+				// fetch file from head
+				range.start = 0;
+			}
 		}
 	}
 }

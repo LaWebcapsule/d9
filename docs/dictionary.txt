@@ -115,6 +115,7 @@ CloudSQL
 CMS
 CockroachDB
 CodeDeploy
+CodeRabbit
 CommonJS
 composable
 composables
@@ -320,6 +321,8 @@ relationally
 relationally-linked
 repo
 repurpose
+revalidate
+revalidation
 S3
 saml
 SAML

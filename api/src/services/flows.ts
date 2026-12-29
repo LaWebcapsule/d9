@@ -1,4 +1,5 @@
 import type { FlowRaw } from '@wbce-d9/types';
+import type { Knex } from 'knex';
 import { getFlowManager } from '../flows.js';
 import type { AbstractServiceOptions, Item, MutationOptions, PrimaryKey } from '../types/index.js';
 import { ItemsService } from './items.js';
@@ -47,12 +48,14 @@ export class FlowsService extends ItemsService<FlowRaw> {
 	override async deleteMany(keys: PrimaryKey[], opts?: MutationOptions): Promise<PrimaryKey[]> {
 		const flowManager = getFlowManager();
 
-		// this is to prevent foreign key constraint error on directus_operations resolve/reject during cascade deletion
-		await this.knex('directus_operations').update({ resolve: null, reject: null }).whereIn('flow', keys);
-
 		const result = await super.deleteMany(keys, opts);
 		await flowManager.reload();
 
 		return result;
+	}
+
+	protected override async beforeDelete(keys: PrimaryKey[], trx: Knex.Transaction): Promise<void> {
+		// this is to prevent foreign key constraint error on directus_operations resolve/reject during cascade deletion
+		await trx('directus_operations').update({ resolve: null, reject: null }).whereIn('flow', keys);
 	}
 }

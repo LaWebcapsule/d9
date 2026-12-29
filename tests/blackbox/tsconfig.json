@@ -31,5 +31,5 @@
 			"@utils/*": ["./utils/*"]
 		}
 	},
-	"include": ["**/*.ts"]
+	"include": ["**/*.ts", "../../api/src/types/knex-better-sqlite3.d.ts"]
 }

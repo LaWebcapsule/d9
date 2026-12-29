@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLocalStorage } from '@/composables/use-local-storage';
+import { nextTick } from 'vue';
 
 describe('useLocalStorage', () => {
 	const key = 'test';
@@ -88,5 +89,27 @@ describe('useLocalStorage', () => {
 				expect(localStorage.getItem(keyWithPrefix)).toBe(null);
 			});
 		});
+	});
+});
+
+describe('useLocalStorage with storage unavailable', () => {
+	it('returns the default value and does not throw', async () => {
+		const getItem = vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
+			throw new Error('blocked');
+		});
+
+		const removeItem = vi.spyOn(localStorage, 'removeItem').mockImplementation(() => {
+			throw new Error('blocked');
+		});
+
+		const { data } = useLocalStorage('test', 'fallback');
+		expect(data.value).toBe('fallback');
+
+		data.value = null;
+		await nextTick();
+		expect(removeItem).toHaveBeenCalled();
+
+		getItem.mockRestore();
+		removeItem.mockRestore();
 	});
 });

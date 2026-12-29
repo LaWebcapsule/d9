@@ -11,6 +11,20 @@
 
 > Fix [#1]()
 
+## AI assistance
+
+AI tool or agent used (e.g. Claude Code, Cursor, Copilot), if any:
+
+> Tool here
+
+How many prompts (messages you sent to the AI) did you use to produce this change? An estimate is fine.
+
+- [ ] No AI used
+- [ ] 1 to 5 prompts
+- [ ] 6 to 15 prompts
+- [ ] 16 to 25 prompts
+- [ ] More than 25 prompts
+
 ## Checklists
 
 ### Development
