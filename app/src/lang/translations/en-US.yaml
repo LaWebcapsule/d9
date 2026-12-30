@@ -1405,7 +1405,12 @@ edit_conflicts:
   title: Conflicting Changes
   description: >-
     Someone else saved changes to this item while you were editing it. Nothing has been saved yet. Choose which
-    version to keep for each conflict, then save again.
+    version to keep for each conflict, then save again. To start over from the latest version, close this panel and
+    reload the page: all your changes will be lost.
+  nothing_to_choose: >-
+    Someone else saved changes to this item while you were editing it. Nothing has been saved yet. There is nothing to
+    choose, save again to continue. To start over from the latest version, close this panel and reload the page: all
+    your changes will be lost.
   changed_by: Changed by {user} {time}
   deleted_by: Deleted by {user} {time}
   keep_theirs: Keep their version

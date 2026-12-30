@@ -1336,6 +1336,35 @@ start_collapsed: Commencer à réduire
 block: Bloc
 inline: En ligne
 comment: Commentaire
+edit_conflicts:
+  title: Modifications en conflit
+  description: >-
+    Quelqu'un d'autre a enregistré des modifications sur cet élément pendant que vous le modifiiez. Rien n'a encore été
+    enregistré. Choisissez la version à conserver pour chaque conflit, puis enregistrez à nouveau. Pour repartir de la
+    dernière version, fermez ce volet et rechargez la page : toutes vos modifications seront perdues.
+  nothing_to_choose: >-
+    Quelqu'un d'autre a enregistré des modifications sur cet élément pendant que vous le modifiiez. Rien n'a encore été
+    enregistré. Il n'y a aucun choix à faire, enregistrez à nouveau pour continuer. Pour repartir de la dernière
+    version, fermez ce volet et rechargez la page : toutes vos modifications seront perdues.
+  changed_by: Modifié par {user} {time}
+  deleted_by: Supprimé par {user} {time}
+  keep_theirs: Conserver sa version
+  keep_mine: Conserver ma version
+  relinked: Quelqu'un d'autre a sélectionné un autre élément ici.
+  item_deleted: Quelqu'un d'autre a supprimé cet élément. Vos modifications ne peuvent pas y être enregistrées.
+  item_unavailable: >-
+    Cet élément a été supprimé, ou vous n'y avez plus accès. Vos modifications ne peuvent pas y être enregistrées.
+  not_saved: Modifications qui ne seront pas enregistrées
+  nested_gone: >-
+    Quelqu'un d'autre a supprimé ces éléments ou les a retirés du champ modifié, ou vous n'y avez plus accès. Les
+    modifications que vous leur avez apportées ne seront pas enregistrées, le reste le sera.
+  delete_changed: Vous avez supprimé cet élément, mais quelqu'un d'autre l'a modifié entre-temps.
+  delete_deleted: Quelqu'un d'autre a déjà supprimé cet élément. Il est retiré de vos modifications.
+  delete_unavailable: >-
+    Cet élément a déjà été supprimé, ou vous n'y avez plus accès. Il est retiré de vos modifications.
+  delete_anyway: Supprimer quand même
+  keep_item: Conserver l'élément
+  resolve: Enregistrer avec les versions choisies
 shares: Partages
 unlimited_usage: Utilisation illimitée
 uses_left: Aucune utilisation restant | 1 utilisation restante | {n} utilisations restantes

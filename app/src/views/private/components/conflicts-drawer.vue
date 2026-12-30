@@ -20,7 +20,9 @@
 		</template>
 
 		<div class="content">
-			<v-notice type="warning">{{ t('edit_conflicts.description') }}</v-notice>
+			<v-notice type="warning">
+				{{ t(shown.groups.length > 0 ? 'edit_conflicts.description' : 'edit_conflicts.nothing_to_choose') }}
+			</v-notice>
 
 			<div v-for="group in shown.groups" :key="group.id" class="group">
 				<div class="group-header">

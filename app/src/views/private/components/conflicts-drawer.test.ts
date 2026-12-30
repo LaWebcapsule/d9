@@ -171,6 +171,48 @@ test('shows a many-to-one field as the related item, without the conditions', as
 	expect(wrapper.text()).not.toContain('$__meta');
 });
 
+test.each([
+	['nothing_to_choose', 7],
+	['description', 1],
+])('tells whether there is something to choose (%s)', (message, current) => {
+	const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false });
+	setActivePinia(pinia);
+
+	useFieldsStore().fields = [
+		{ collection: 'articles', field: 'id', schema: { is_primary_key: true }, meta: null },
+		{ collection: 'articles', field: 'author', schema: {}, meta: null },
+		{ collection: 'authors', field: 'id', schema: { is_primary_key: true }, meta: null },
+	] as any;
+
+	useRelationsStore().relations = [
+		{ collection: 'articles', field: 'author', related_collection: 'authors', meta: { one_field: null } },
+	] as any;
+
+	const wrapper = mount(ConflictsDrawer, {
+		props: {
+			active: true,
+			collection: 'articles',
+			primaryKey: 1,
+			edits: { author: { id: 7, $__meta: { onlyIf: {} } } },
+			// Someone else linked the same item, or another one
+			conflicts: [{ collection: 'articles', key: 1, action: 'update', type: 'changed', field: 'author', current }],
+		},
+		global: {
+			plugins: [i18n, pinia],
+			stubs: {
+				'v-drawer': { template: '<div><slot /></div>' },
+				'v-notice': { template: '<div class="v-notice"><slot /></div>' },
+				'v-radio': true,
+				'v-icon': true,
+				'render-template': true,
+			},
+			directives: { tooltip: () => undefined },
+		},
+	});
+
+	expect(wrapper.find('.v-notice').text()).toBe(`edit_conflicts.${message}`);
+});
+
 test.each([null, 2])(
 	'drops the changes to an item edited in a list that someone else unlinked (%s)',
 	async (current) => {
