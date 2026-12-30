@@ -605,6 +605,17 @@ describe('resolveEditConflicts', () => {
 		expect(resolve([languageUnavailable], ['theirs'], input() as any).edits).toEqual(expected);
 	});
 
+	test('drops the new link to a selected many-to-any item that is gone, whatever the choice', () => {
+		const heroUnavailable: EditConflict = { collection: 'heroes', key: 5, action: 'update', type: 'unavailable' };
+		const link = (id: number) => ({ articles_id: 1, collection: 'heroes', item: { id, $__meta: { onlyIf: {} } } });
+		const input = (...ids: number[]) => ({ blocks: { create: ids.map(link), update: [], delete: [] } });
+
+		for (const choice of ['mine', 'theirs'] as const) {
+			expect(resolve([heroUnavailable], [choice], input(5, 6) as any).edits).toEqual(input(6));
+			expect(resolve([heroUnavailable], [choice], input(5) as any).edits).toEqual({});
+		}
+	});
+
 	test('does not change the passed edits', () => {
 		const input = edits();
 		resolve([changedTitle, changedBody], ['theirs', 'theirs'], input);

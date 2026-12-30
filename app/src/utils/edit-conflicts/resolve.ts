@@ -13,7 +13,14 @@ import {
 	getChoice,
 	isSameKey,
 } from './types';
-import { getReferenceFields, isEmptyAlterations, isOneToManyField, toPrimaryKey, walkEdits } from './walk-edits';
+import {
+	getReferenceFields,
+	getRelatedCollection,
+	isEmptyAlterations,
+	isOneToManyField,
+	toPrimaryKey,
+	walkEdits,
+} from './walk-edits';
 
 /**
  * Apply the choices for the reported conflicts to the edits, so they can be saved again. Returns the changed edits
@@ -153,7 +160,7 @@ function removeNewLinks(collection: string, entries: unknown, conflict: EditConf
 				isConflictItem(conflict, value) &&
 				relationsStore
 					.getRelationsForField(collection, field)
-					.some((relation) => relation.field === field && relation.related_collection === conflict.collection)
+					.some((relation) => relation.field === field && getRelatedCollection(relation, entry) === conflict.collection)
 		);
 
 		if (isLink) entries.splice(index, 1);
