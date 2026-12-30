@@ -80,7 +80,7 @@ import { RelationQuerySingle, useRelationSingle } from '@/composables/use-relati
 import { useRelationM2O } from '@/composables/use-relation-m2o';
 import { useCollectionsStore } from '@/stores/collections';
 import { adjustFieldsForDisplays } from '@/utils/adjust-fields-for-displays';
-import { META_KEY, existsCondition, useDetectConflicts, useLoadedValues } from '@/utils/edit-conflicts';
+import { META_KEY, existsCondition, useLoadedValues } from '@/utils/edit-conflicts';
 import { parseFilter } from '@/utils/parse-filter';
 import DrawerCollection from '@/views/private/components/drawer-collection.vue';
 import DrawerItem from '@/views/private/components/drawer-item.vue';
@@ -173,7 +173,6 @@ const query = computed<RelationQuerySingle>(() => ({
 
 const { update, remove, displayItem, loading } = useRelationSingle(value, query, relationInfo);
 const { createAllowed, updateAllowed } = useRelationPermissionsM2O(relationInfo);
-const detectConflicts = useDetectConflicts();
 const loadedValues = useLoadedValues();
 
 // Shown in the conflicts drawer when the item is gone. The values of an item opened to edit it are kept.
@@ -246,7 +245,7 @@ function onSelection(selection: (number | string)[]) {
 // The selected item can be deleted by someone else before the save
 function withExistsCondition(key: number | string) {
 	const pkField = relationInfo.value?.relatedPrimaryKeyField.field;
-	if (!detectConflicts || !pkField) return key;
+	if (!loadedValues || !pkField) return key;
 
 	return { [pkField]: key, ...existsCondition() };
 }

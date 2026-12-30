@@ -5,9 +5,8 @@ import { RelationO2M } from '@/composables/use-relation-o2m';
 import {
 	META_KEY,
 	existsCondition,
-	getDeleteKey,
 	getOnlyIf,
-	useDetectConflicts,
+	toPrimaryKey,
 	useLoadedValues,
 	withDeleteConditions,
 	withOnlyIf,
@@ -48,8 +47,8 @@ export function useRelationMultiple(
 	relation: Ref<RelationM2A | RelationM2M | RelationO2M | undefined>,
 	itemId: Ref<string | number>
 ) {
-	const detectConflicts = useDetectConflicts();
 	const loadedValues = useLoadedValues();
+	const detectConflicts = loadedValues !== null;
 	const loading = ref(false);
 	const fetchedItems = ref<Record<string, any>[]>([]);
 	// The links of the loaded items to this item, by their primary key, for the conditions of their changes
@@ -132,7 +131,7 @@ export function useRelationMultiple(
 			);
 
 			const deleteIndex = _value.value.delete.findIndex(
-				(entry) => getDeleteKey(entry, targetPKField) === item[targetPKField]
+				(entry) => toPrimaryKey(entry, targetPKField) === item[targetPKField]
 			);
 
 			let updatedItem: Record<string, any> = cloneDeep(item);
@@ -768,14 +767,14 @@ export function useRelationMultiple(
 
 			if (relation.value?.type === 'o2m') {
 				return topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.relatedPrimaryKeyField.field;
-			}
+			} else if (relation.value?.type === 'm2m') {
+				if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
 
-			if (!relation.value) return false;
-			if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
+				// The conditions of the related item aren't changes to it
+				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter(
+					(key) => !key.startsWith('$')
+				);
 
-			const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter((key) => !key.startsWith('$'));
-
-			if (relation.value.type === 'm2m') {
 				return (
 					topLevelKeys.length === 2 &&
 					topLevelKeys.includes(relation.value.junctionField.field) &&
@@ -783,23 +782,32 @@ export function useRelationMultiple(
 					deepLevelKeys.length === 1 &&
 					deepLevelKeys[0] === relation.value.relatedPrimaryKeyField.field
 				);
+			} else if (relation.value?.type === 'm2a') {
+				if (topLevelKeys.length === 1 && topLevelKeys[0] === relation.value.junctionPrimaryKeyField.field) return true;
+
+				// The conditions of the related item aren't changes to it
+				const deepLevelKeys = Object.keys(item[relation.value.junctionField.field]).filter(
+					(key) => !key.startsWith('$')
+				);
+
+				if (
+					topLevelKeys.length === 2 &&
+					topLevelKeys.includes(relation.value.junctionField.field) &&
+					topLevelKeys.includes(relation.value.junctionPrimaryKeyField.field) &&
+					deepLevelKeys.length === 1
+				)
+					return true;
+
+				return (
+					topLevelKeys.length === 3 &&
+					topLevelKeys.includes(relation.value.junctionField.field) &&
+					topLevelKeys.includes(relation.value.junctionPrimaryKeyField.field) &&
+					topLevelKeys.includes(relation.value.collectionField.field) &&
+					deepLevelKeys.length === 1
+				);
 			}
 
-			if (
-				topLevelKeys.length === 2 &&
-				topLevelKeys.includes(relation.value.junctionField.field) &&
-				topLevelKeys.includes(relation.value.junctionPrimaryKeyField.field) &&
-				deepLevelKeys.length === 1
-			)
-				return true;
-
-			return (
-				topLevelKeys.length === 3 &&
-				topLevelKeys.includes(relation.value.junctionField.field) &&
-				topLevelKeys.includes(relation.value.junctionPrimaryKeyField.field) &&
-				topLevelKeys.includes(relation.value.collectionField.field) &&
-				deepLevelKeys.length === 1
-			);
+			return false;
 		}
 
 		function isLocalItem(item: DisplayItem) {

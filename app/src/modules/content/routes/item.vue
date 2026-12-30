@@ -180,12 +180,12 @@
 			v-if="conflicts"
 			active
 			:collection="collection"
-			:primary-key="internalPrimaryKey"
+			:primary-key="loadedKey"
 			:edits="edits"
 			:conflicts="conflicts"
 			:saving="saving"
 			@resolve="resolveConflictsAndContinue"
-			@cancel="conflicts = null"
+			@cancel="cancelConflicts"
 		/>
 
 		<v-dialog v-model="confirmLeave" @esc="confirmLeave = false">
@@ -254,7 +254,7 @@ import { usePermissions } from '@/composables/use-permissions';
 import { useShortcut } from '@/composables/use-shortcut';
 import { useTemplateData } from '@/composables/use-template-data';
 import { useTitle } from '@/composables/use-title';
-import { ConflictChoice } from '@/utils/edit-conflicts';
+import { ConflictChoices } from '@/utils/edit-conflicts';
 import { renderStringTemplate } from '@/utils/render-string-template';
 import CommentsSidebarDetail from '@/views/private/components/comments-sidebar-detail.vue';
 import ConflictsDrawer from '@/views/private/components/conflicts-drawer.vue';
@@ -312,6 +312,7 @@ const {
 	validationErrors,
 	conflicts,
 	resolveConflicts,
+	loadedKey,
 } = useItem(collection, primaryKey, {}, { detectConflicts: true });
 
 const { templateData, loading: templateDataLoading } = useTemplateData(collectionInfo, primaryKey);
@@ -521,8 +522,8 @@ function useBreadcrumb() {
 
 type SaveKind = 'quit' | 'stay' | 'add-new';
 
-// The kind of save that was started last. When it reports conflicts, resolving them finishes it.
-let lastSave: SaveKind = 'stay';
+// The save that reported conflicts: resolving them finishes it
+const pendingSave = ref<SaveKind | null>(null);
 
 async function saveAndQuit() {
 	await startSave('quit');
@@ -539,22 +540,32 @@ async function saveAndAddNew() {
 async function startSave(kind: SaveKind) {
 	if (isSavable.value === false) return;
 
-	lastSave = kind;
-
 	try {
+		pendingSave.value = kind;
 		afterSave(kind, await save());
 	} catch {
 		// Save shows unexpected error dialog, or the conflicts
+	} finally {
+		if (!conflicts.value) pendingSave.value = null;
 	}
 }
 
-async function resolveConflictsAndContinue(choices: ConflictChoice[]) {
+async function resolveConflictsAndContinue(choices: ConflictChoices) {
+	const kind = pendingSave.value ?? 'stay';
+
 	try {
 		// A new item can have conflicts too, in the existing items edited in it
-		afterSave(lastSave, await resolveConflicts(choices));
+		afterSave(kind, await resolveConflicts(choices));
 	} catch {
 		// Save shows unexpected error dialog, or the conflicts again when there are new ones
+	} finally {
+		if (!conflicts.value) pendingSave.value = null;
 	}
+}
+
+function cancelConflicts() {
+	conflicts.value = null;
+	pendingSave.value = null;
 }
 
 function afterSave(kind: SaveKind, savedItem: Record<string, any> | null | undefined) {

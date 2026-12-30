@@ -2,7 +2,7 @@ import api from '@/api';
 import { RelationQueryMultiple, useRelationMultiple } from '@/composables/use-relation-multiple';
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
-import { DETECT_CONFLICTS } from '@/utils/edit-conflicts';
+import { LOADED_VALUES, LoadedValues } from '@/utils/edit-conflicts';
 import { createTestingPinia } from '@pinia/testing';
 import { Field, Relation } from '@wbce-d9/types';
 import { sha256Digest } from '@wbce-d9/utils';
@@ -494,7 +494,7 @@ const relationTranslations = {
 } as unknown as RelationM2M;
 
 describe('edit conflict base hashes', () => {
-	const detectConflicts = { provide: { [DETECT_CONFLICTS as symbol]: true } };
+	const detectConflicts = { provide: { [LOADED_VALUES as symbol]: new LoadedValues() } };
 
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ createSpy: vi.fn, stubActions: false }));

@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 function mountDrawer(
-	conflict: Partial<EditConflict>,
+	conflict: Record<string, any>,
 	edits: Record<string, any>,
 	pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false })
 ) {
@@ -333,7 +333,7 @@ describe('unavailable items', () => {
 		},
 	};
 
-	async function mountUnavailable(conflict: Partial<EditConflict>, activity: Record<string, any>[] | null) {
+	async function mountUnavailable(conflict: Record<string, any>, activity: Record<string, any>[] | null) {
 		vi.mocked(api.get).mockImplementation(async (url: string) => {
 			if (url === '/activity' && activity) return { data: { data: activity } };
 			if (url === '/users') return { data: { data: [{ id: 'user-jane', first_name: 'Jane', last_name: 'Doe' }] } };
@@ -390,7 +390,7 @@ describe('unavailable items', () => {
 		// The page that shows the conflicts keeps the values the item drawers loaded
 		const Page = defineComponent({
 			setup() {
-				provideDetectConflicts(true).set('comments', 7, { id: 7, text: 'As loaded' });
+				provideDetectConflicts(true)!.set('comments', 7, { id: 7, text: 'As loaded' });
 
 				return () => h(ConflictsDrawer, { active: true, collection: 'articles', primaryKey: 1, edits, conflicts });
 			},
@@ -447,7 +447,7 @@ describe('unavailable items', () => {
 
 		const Page = defineComponent({
 			setup() {
-				provideDetectConflicts(true).set('comments', 7, { id: 7, text: 'As loaded' });
+				provideDetectConflicts(true)!.set('comments', 7, { id: 7, text: 'As loaded' });
 
 				return () => h(ConflictsDrawer, { active: true, collection: 'articles', primaryKey: 1, edits, conflicts });
 			},

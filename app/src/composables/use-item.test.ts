@@ -8,6 +8,7 @@ import { computed, ref } from 'vue';
 
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
+import { ConflictChoice, EditConflict } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { sha256Digest } from '@wbce-d9/utils';
 import { flushPromises } from '@vue/test-utils';
@@ -251,7 +252,7 @@ describe('Edit conflicts', () => {
 		{ collection: 'test', field: 'status', type: 'string', schema: {}, meta: null },
 	] as unknown as Field[];
 
-	const conflict = {
+	const conflict: EditConflict = {
 		collection: 'test',
 		key: 1,
 		action: 'update',
@@ -259,6 +260,10 @@ describe('Edit conflicts', () => {
 		field: 'title',
 		current: 'Theirs',
 	};
+
+	/** The same choice for all reported conflicts. The keys are the exposed conflicts, as the conflicts drawer has them. */
+	const choose = (conflicts: EditConflict[] | null, choice: ConflictChoice) =>
+		new Map((conflicts ?? []).map((conflict) => [conflict, choice] as const));
 
 	const conflictError = {
 		response: {
@@ -369,7 +374,7 @@ describe('Edit conflicts', () => {
 
 		edits.value = { title: 'Mine' };
 		await save().catch(() => undefined);
-		await resolveConflicts(['mine']);
+		await resolveConflicts(choose(conflicts.value, 'mine'));
 
 		expect(api.patch).toHaveBeenLastCalledWith('/items/test/1', {
 			title: 'Mine',
@@ -429,11 +434,11 @@ describe('Edit conflicts', () => {
 		vi.mocked(api.patch).mockRejectedValueOnce(conflictError);
 		vi.mocked(api.patch).mockResolvedValueOnce({ data: { data: { id: 1, title: 'Theirs', status: 'archived' } } });
 
-		const { edits, save, resolveConflicts } = await setup(true);
+		const { edits, save, conflicts, resolveConflicts } = await setup(true);
 
 		edits.value = { title: 'Mine', status: 'archived' };
 		await save().catch(() => undefined);
-		await resolveConflicts(['theirs']);
+		await resolveConflicts(choose(conflicts.value, 'theirs'));
 
 		expect(api.patch).toHaveBeenLastCalledWith('/items/test', {
 			status: 'archived',
@@ -473,7 +478,7 @@ describe('Edit conflicts', () => {
 		// The API responds with the default values of a singleton that doesn't exist
 		vi.mocked(api.get).mockResolvedValue({ data: { data: { id: null, status: 'draft' } } });
 
-		const { edits, save, resolveConflicts } = useItem(ref('test'), ref(null), {}, { detectConflicts: true });
+		const { edits, save, conflicts, resolveConflicts } = useItem(ref('test'), ref(null), {}, { detectConflicts: true });
 		await flushPromises();
 
 		edits.value = {
@@ -482,7 +487,7 @@ describe('Edit conflicts', () => {
 		};
 
 		await save().catch(() => undefined);
-		await resolveConflicts(['mine']);
+		await resolveConflicts(choose(conflicts.value, 'mine'));
 
 		// Saved again with my name, now based on theirs
 		expect(api.patch).toHaveBeenLastCalledWith('/items/test', {
@@ -495,13 +500,13 @@ describe('Edit conflicts', () => {
 		vi.mocked(api.patch).mockRejectedValueOnce(conflictError);
 		vi.mocked(api.patch).mockRejectedValueOnce(new Error('Network Error'));
 
-		const { edits, save, resolveConflicts } = await setup();
+		const { edits, save, conflicts, resolveConflicts } = await setup();
 
 		edits.value = { title: 'Mine' };
 		await save().catch(() => undefined);
 
 		// Based on their value now, but the retry fails
-		await resolveConflicts(['mine']).catch(() => undefined);
+		await resolveConflicts(choose(conflicts.value, 'mine')).catch(() => undefined);
 
 		// Discarding the edits shows the loaded value again, later edits are based on it
 		edits.value = {};
@@ -528,7 +533,7 @@ describe('Edit conflicts', () => {
 		// They changed another field too
 		vi.mocked(api.get).mockResolvedValue({ data: { data: { id: 1, title: 'Theirs', status: 'published' } } });
 
-		await resolveConflicts(['theirs']);
+		await resolveConflicts(choose(conflicts.value, 'theirs'));
 
 		// Nothing left to save, the item is loaded again
 		expect(api.patch).toHaveBeenCalledTimes(1);

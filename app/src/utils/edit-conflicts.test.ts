@@ -8,6 +8,7 @@ import { sha256Digest } from '@wbce-d9/utils';
 import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
+	ConflictChoice,
 	EditConflict,
 	getOnlyIf,
 	isRootConflict,
@@ -18,6 +19,12 @@ import {
 	withOnlyIf,
 	withRelatedOnlyIf,
 } from './edit-conflicts';
+
+/** Builds the choices map from the conflicts and the choice of each, keeping the local change by default */
+const choose = (conflicts: EditConflict[], choices: ConflictChoice[]) =>
+	new Map<EditConflict, ConflictChoice>(
+		conflicts.map((conflict, index): [EditConflict, ConflictChoice] => [conflict, choices[index] ?? 'mine'])
+	);
 
 function field(collection: string, name: string, type = 'string', primary = false, special?: string[]): Field {
 	return {
@@ -263,7 +270,7 @@ describe('isRootConflict', () => {
 
 describe('loaded values', () => {
 	test('setIfMissing keeps the values of an item opened to edit it', () => {
-		const loadedValues = provideDetectConflicts(true);
+		const loadedValues = provideDetectConflicts(true)!;
 
 		loadedValues.set('users', 1, { name: 'From the drawer' });
 		loadedValues.setIfMissing('users', 1, { name: 'From the list' });
@@ -343,9 +350,16 @@ describe('resolveEditConflicts: many-to-any reference', () => {
 		},
 	});
 
-	const resolve = (conflicts: EditConflict[], choices: ('mine' | 'theirs')[]) =>
-		resolveEditConflicts({ collection: 'articles', primaryKey: 1, edits: edits(), rootOnlyIf: {}, conflicts, choices })
-			.edits['blocks'].update[0];
+	const resolve = (conflicts: EditConflict[], choices: ConflictChoice[]) =>
+		resolveEditConflicts({
+			collection: 'articles',
+			primaryKey: 1,
+			edits: edits(),
+			rootOnlyIf: {},
+			conflicts,
+			choices: choose(conflicts, choices),
+			loadedValues: null,
+		}).edits['blocks'].update[0];
 
 	test('keeping their item keeps their collection', () => {
 		const block = resolve([changed('item', '2')], ['theirs']);
@@ -390,14 +404,15 @@ describe('resolveEditConflicts: link of a nested item', () => {
 		},
 	});
 
-	const resolve = (choice: 'mine' | 'theirs') =>
+	const resolve = (choice: ConflictChoice) =>
 		resolveEditConflicts({
 			collection: 'articles',
 			primaryKey: 1,
 			edits: edits(),
 			rootOnlyIf: {},
 			conflicts: [movedTranslation],
-			choices: [choice],
+			choices: choose([movedTranslation], [choice]),
+			loadedValues: null,
 		}).edits;
 
 	test.each(['mine', 'theirs'] as const)(
@@ -436,14 +451,15 @@ describe('resolveEditConflicts', () => {
 		},
 	});
 
-	function resolve(conflicts: EditConflict[], choices: ('mine' | 'theirs')[], input = edits()) {
+	function resolve(conflicts: EditConflict[], choices: ConflictChoice[], input = edits()) {
 		return resolveEditConflicts({
 			collection: 'articles',
 			primaryKey: '1',
 			edits: input,
 			rootOnlyIf: {},
 			conflicts,
-			choices,
+			choices: choose(conflicts, choices),
+			loadedValues: null,
 		});
 	}
 
@@ -489,6 +505,7 @@ describe('resolveEditConflicts', () => {
 			action: 'delete',
 			type: 'changed',
 			field: 'body',
+			current: 'Their body',
 		};
 
 		const input = () => ({

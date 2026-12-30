@@ -5,16 +5,17 @@ import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
 import { APIError } from '@/types/error';
 import {
-	ConflictChoice,
+	ConflictChoices,
 	EditConflict,
 	META_KEY,
 	OnlyIf,
+	getChoice,
 	getOnlyIf,
 	isRootConflict,
 	provideDetectConflicts,
 	resolveEditConflicts,
-	stripMeta,
 	withOnlyIf,
+	stripMeta,
 } from '@/utils/edit-conflicts';
 import { notify } from '@/utils/notify';
 import { translate } from '@/utils/translate-object-values';
@@ -49,7 +50,9 @@ type UsableItem = {
 	getItem: () => Promise<void>;
 	validationErrors: Ref<any[]>;
 	conflicts: Ref<EditConflict[] | null>;
-	resolveConflicts: (choices: ConflictChoice[]) => Promise<any>;
+	resolveConflicts: (choices: ConflictChoices) => Promise<any>;
+	/** The primary key of the loaded item, `null` for a new item, a batch, or a singleton that doesn't exist yet */
+	loadedKey: ComputedRef<string | number | null>;
 };
 
 type UseItemOptions = {
@@ -80,16 +83,21 @@ export function useItem(
 	const archiving = ref(false);
 	const edits = ref<Record<string, any>>({});
 	const conflicts = ref<EditConflict[] | null>(null);
-	// Item as returned by the API, before translating system values. Used for the conditions of the conflict check.
+	// Item as returned by the API, before translating system values: the base of the changes to it
 	const loadedItem = ref<Record<string, any> | null>(null);
-	// Conditions that replace the ones of the loaded values: for fields edited before the item was reloaded
-	// and for resolved conflicts
+	// Conditions that replace the ones of the loaded item: for fields edited before the item was loaded again, and
+	// for resolved conflicts
 	const onlyIfOverrides = ref<OnlyIf>({});
 	let latestItemRequestId = 0;
 	const hasEdits = computed(() => Object.keys(edits.value).length > 0);
 	const isNew = computed(() => primaryKey.value === '+');
 	const isBatch = computed(() => typeof primaryKey.value === 'string' && primaryKey.value.includes(','));
 	const isSingle = computed(() => !!collectionInfo.value?.meta?.singleton);
+
+	// Singletons don't have the primary key in the route
+	const loadedKey = computed<string | number | null>(() =>
+		primaryKeyField.value ? loadedItem.value?.[primaryKeyField.value.field] ?? null : null
+	);
 
 	const isArchived = computed(() => {
 		if (!collectionInfo.value?.meta?.archive_field) return null;
@@ -147,6 +155,7 @@ export function useItem(
 		validationErrors,
 		conflicts,
 		resolveConflicts,
+		loadedKey,
 	};
 
 	async function getItem() {
@@ -228,20 +237,17 @@ export function useItem(
 	 * else changed them in the meantime. Nested items get their conditions from the relational interfaces.
 	 */
 	function withRootOnlyIf(payload: Record<string, any>) {
-		if (isBatch.value || !loadedItem.value || !primaryKeyField.value) return payload;
-
 		// Eg. a singleton that doesn't exist yet, it's loaded with its default values
-		const loadedKey = loadedItem.value[primaryKeyField.value.field];
-		if (loadedKey === null || loadedKey === undefined) return payload;
+		if (isBatch.value || !loadedItem.value || loadedKey.value === null) return payload;
 
-		const payloadWithOnlyIf = withOnlyIf(collection.value, loadedItem.value, {
+		const result = withOnlyIf(collection.value, loadedItem.value, {
 			...payload,
 			[META_KEY]: { onlyIf: onlyIfOverrides.value },
 		});
 
 		// Without conditions the API wouldn't check that the item still exists, eg. when only nested items were
 		// edited: an item that is gone would be reported as its nested items being gone
-		return { ...payloadWithOnlyIf, [META_KEY]: payloadWithOnlyIf[META_KEY] ?? { onlyIf: {} } };
+		return { ...result, [META_KEY]: result[META_KEY] ?? { onlyIf: {} } };
 	}
 
 	/**
@@ -263,35 +269,27 @@ export function useItem(
 	/**
 	 * Apply the choices for the reported conflicts to the edits and save again
 	 */
-	async function resolveConflicts(choices: ConflictChoice[]) {
+	async function resolveConflicts(choices: ConflictChoices) {
 		if (!conflicts.value) return;
-
-		// Singletons don't have the primary key in the route. One that doesn't exist yet can only have conflicts in
-		// its nested items.
-		const key = isSingle.value ? loadedItem.value?.[primaryKeyField.value?.field ?? ''] ?? null : primaryKey.value;
 
 		const resolved = resolveEditConflicts({
 			collection: collection.value,
-			primaryKey: key,
+			primaryKey: loadedKey.value,
 			edits: edits.value,
 			rootOnlyIf: onlyIfOverrides.value,
 			conflicts: conflicts.value,
 			choices,
+			loadedValues,
 		});
 
 		// Their versions of the fields are no longer part of the edits, show them instead of the loaded values
-		conflicts.value.forEach((conflict, index) => {
-			if (
-				!isRootConflict(conflict, collection.value, key) ||
-				conflict.type !== 'changed' ||
-				!conflict.field ||
-				choices[index] !== 'theirs'
-			)
-				return;
+		for (const conflict of conflicts.value) {
+			if (conflict.type !== 'changed' || getChoice(choices, conflict) !== 'theirs') continue;
+			if (!isRootConflict(conflict, collection.value, loadedKey.value)) continue;
 
 			if (item.value) item.value[conflict.field] = conflict.current;
 			if (loadedItem.value) loadedItem.value[conflict.field] = conflict.current;
-		});
+		}
 
 		edits.value = resolved.edits;
 		onlyIfOverrides.value = resolved.rootOnlyIf;
@@ -619,8 +617,8 @@ export function useItem(
 		loadedItem.value = isBatch.value ? null : cloneDeep(response.data.data);
 
 		// The conflicts drawer tells from them whether a many-to-one field was changed here
-		if (loadedItem.value && primaryKey.value !== null) {
-			loadedValues.set(collection.value, primaryKey.value, loadedItem.value);
+		if (loadedItem.value && loadedKey.value !== null) {
+			loadedValues?.set(collection.value, loadedKey.value, loadedItem.value);
 		}
 
 		if (

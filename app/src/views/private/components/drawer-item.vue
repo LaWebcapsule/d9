@@ -88,7 +88,7 @@ import { usePermissions } from '@/composables/use-permissions';
 import { useTemplateData } from '@/composables/use-template-data';
 import { useFieldsStore } from '@/stores/fields';
 import { useRelationsStore } from '@/stores/relations';
-import { useDetectConflicts, useLoadedValues, withOnlyIf, withRelatedOnlyIf } from '@/utils/edit-conflicts';
+import { useLoadedValues, withOnlyIf, withRelatedOnlyIf } from '@/utils/edit-conflicts';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { validateItemConditions } from '@/utils/validate-item-conditions';
 import { useCollection } from '@wbce-d9/composables';
@@ -130,7 +130,6 @@ const emit = defineEmits(['update:active', 'input']);
 
 // Add the conditions for detecting conflicting changes to the edits, based on the values loaded here. Only when
 // the edits end up in the save of a page that shows the reported conflicts.
-const detectConflicts = useDetectConflicts();
 const loadedValues = useLoadedValues();
 
 const { t, te } = useI18n();
@@ -427,7 +426,7 @@ function useActions() {
 			internalEdits.value[primaryKeyField.value.field] = props.primaryKey;
 		}
 
-		emit('input', detectConflicts ? withConditions(internalEdits.value) : internalEdits.value);
+		emit('input', loadedValues ? withConditions(internalEdits.value) : internalEdits.value);
 
 		internalActive.value = false;
 		internalEdits.value = {};
