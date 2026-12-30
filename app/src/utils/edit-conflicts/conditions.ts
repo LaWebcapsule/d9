@@ -2,7 +2,7 @@ import { useFieldsStore } from '@/stores/fields';
 import { usePermissionsStore } from '@/stores/permissions';
 import { useUserStore } from '@/stores/user';
 import { sha256Digest } from '@wbce-d9/utils';
-import { cloneDeep, isPlainObject, pick } from 'lodash';
+import { cloneDeep, isPlainObject, mapValues, pick } from 'lodash';
 import { META_KEY, type OnlyIf, isSameKey } from './types';
 import { getManyToOneRelation, getRelatedCollection, toPrimaryKey, walkEdits } from './walk-edits';
 
@@ -19,6 +19,19 @@ const UNKNOWN = Symbol('unknown');
 /** Empty conditions: the API only checks that the item still exists, eg. for an item selected in a list */
 export function existsCondition(): { [META_KEY]: { onlyIf: OnlyIf } } {
 	return { [META_KEY]: { onlyIf: {} } };
+}
+
+/**
+ * The values with only the key of the items that are linked without changing them, see `existsCondition`. For field
+ * conditions, filters and validations: they compare the key.
+ */
+export function unwrapLinks(values: Record<string, any>): Record<string, any> {
+	return mapValues(values, (value) => {
+		if (!isPlainObject(value) || !(META_KEY in value)) return value;
+
+		const fields = Object.keys(value).filter((field) => field !== META_KEY);
+		return fields.length === 1 ? value[fields[0]!] : value;
+	});
 }
 
 /**
@@ -122,7 +135,7 @@ export function withDeleteConditions(
  */
 export function stripMeta(collection: string, edits: Record<string, any>): Record<string, any> {
 	const fieldsStore = useFieldsStore();
-	const result = cloneDeep(edits);
+	const result = cloneDeep(unwrapLinks(edits));
 
 	walkEdits(collection, result, {
 		item(_collection, item) {

@@ -4,9 +4,12 @@ import { Field, LogicalFilterAND } from '@wbce-d9/types';
 import { validatePayload } from '@wbce-d9/utils';
 import { cloneDeep, flatten, isEmpty, isNil } from 'lodash';
 import { applyConditions } from './apply-conditions';
+import { unwrapLinks } from './edit-conflicts';
 
-export function validateItemConditions(item: Record<string, any>, fields: Field[], isNew: boolean) {
+export function validateItemConditions(values: Record<string, any>, fields: Field[], isNew: boolean) {
 	// checks that the item conditions are respected
+
+	const item = unwrapLinks(values);
 
 	const relationsStore = useRelationsStore();
 

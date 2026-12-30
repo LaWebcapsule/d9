@@ -88,6 +88,7 @@
 import { useFormFields } from '@/composables/use-form-fields';
 import { useFieldsStore } from '@/stores/fields';
 import { applyConditions } from '@/utils/apply-conditions';
+import { unwrapLinks } from '@/utils/edit-conflicts';
 import { extractFieldFromFunction } from '@/utils/extract-field-from-function';
 import { getDefaultValuesFromFields } from '@/utils/get-default-values-from-fields';
 import { useElementSize } from '@wbce-d9/composables';
@@ -152,6 +153,9 @@ const values = computed(() => {
 	return Object.assign({}, props.initialValues, props.modelValue);
 });
 
+// The interfaces and conditions that use the values of other fields expect the key of a linked item
+const plainValues = computed(() => unwrapLinks(values.value));
+
 const el = ref<Element>();
 
 const { width } = useElementSize(el);
@@ -215,7 +219,7 @@ watch(
 	}
 );
 
-provide('values', values);
+provide('values', plainValues);
 
 function useForm() {
 	const fieldsStore = useFieldsStore();
@@ -238,7 +242,7 @@ function useForm() {
 
 	const fieldsMap: ComputedRef<Record<string, Field | undefined>> = computed(() => {
 		if (props.loading) return {} as Record<string, undefined>;
-		const valuesWithDefaults = Object.assign({}, defaultValues.value, values.value);
+		const valuesWithDefaults = Object.assign({}, defaultValues.value, plainValues.value);
 		return formFields.value.reduce((result: Record<string, Field>, field: Field) => {
 			const newField = applyConditions(valuesWithDefaults, setPrimaryKeyReadonly(field));
 			if (newField.field) result[newField.field] = newField;

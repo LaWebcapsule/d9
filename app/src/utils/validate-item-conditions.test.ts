@@ -86,3 +86,24 @@ test('Required fields', () => {
 
 	expect(result.length).toEqual(1);
 });
+
+test('should compare the key of a selected item in conditions', () => {
+	const fieldsWithCondition = [
+		{
+			field: 'region',
+			collection: 'addresses',
+			type: 'string',
+			name: 'Region',
+			meta: { conditions: [{ name: 'France', rule: { _and: [{ country: { _eq: 1 } }] }, required: true }] },
+			schema: null,
+		},
+	] as unknown as Field[];
+
+	const country = { id: 1, $__meta: { onlyIf: {} } };
+
+	expect(validateItemConditions({ country, region: null }, fieldsWithCondition, false)).toHaveLength(1);
+
+	expect(validateItemConditions({ country: { ...country, id: 2 }, region: null }, fieldsWithCondition, false)).toEqual(
+		[]
+	);
+});

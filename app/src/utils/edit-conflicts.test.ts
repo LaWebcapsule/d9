@@ -15,6 +15,7 @@ import {
 	provideDetectConflicts,
 	resolveEditConflicts,
 	stripMeta,
+	unwrapLinks,
 	walkEdits,
 	withOnlyIf,
 	withRelatedOnlyIf,
@@ -281,7 +282,31 @@ describe('loaded values', () => {
 	});
 });
 
+describe('unwrapLinks', () => {
+	test('gives the key of an item that is linked without changing it', () => {
+		expect(unwrapLinks({ title: 'Mine', author: { id: 'u1', $__meta: { onlyIf: {} } } })).toEqual({
+			title: 'Mine',
+			author: 'u1',
+		});
+	});
+
+	test('keeps items with changes and other objects', () => {
+		const values = {
+			author: { id: 'u1', name: 'Mine', $__meta: { onlyIf: {} } },
+			settings: { theme: 'dark' },
+			translations: { create: [], update: [{ id: 10, $__meta: { onlyIf: {} } }], delete: [] },
+			empty: null,
+		};
+
+		expect(unwrapLinks(values)).toEqual(values);
+	});
+});
+
 describe('stripMeta', () => {
+	test('gives the key of a selected item, as without conditions', () => {
+		expect(stripMeta('articles', { author: { id: 'u1', $__meta: { onlyIf: {} } } })).toEqual({ author: 'u1' });
+	});
+
 	test('removes base hashes at every level', () => {
 		const edits = {
 			title: 'Title',
