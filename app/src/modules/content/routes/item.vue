@@ -254,6 +254,7 @@ import { usePermissions } from '@/composables/use-permissions';
 import { useShortcut } from '@/composables/use-shortcut';
 import { useTemplateData } from '@/composables/use-template-data';
 import { useTitle } from '@/composables/use-title';
+import { useServerStore } from '@/stores/server';
 import { ConflictChoices } from '@/utils/edit-conflicts';
 import { renderStringTemplate } from '@/utils/render-string-template';
 import CommentsSidebarDetail from '@/views/private/components/comments-sidebar-detail.vue';
@@ -293,6 +294,9 @@ const revisionsDrawerDetailRef = ref<InstanceType<typeof RevisionsDrawerDetail> 
 
 const { info: collectionInfo, defaults, primaryKeyField, isSingleton, accountabilityScope } = useCollection(collection);
 
+// Experimental: without it, items are saved without conditions and the last save wins
+const detectConflicts = useServerStore().info.experimental?.includes('app_conflict') ?? false;
+
 const {
 	isNew,
 	edits,
@@ -313,7 +317,7 @@ const {
 	conflicts,
 	resolveConflicts,
 	loadedKey,
-} = useItem(collection, primaryKey, {}, { detectConflicts: true });
+} = useItem(collection, primaryKey, {}, { detectConflicts });
 
 const { templateData, loading: templateDataLoading } = useTemplateData(collectionInfo, primaryKey);
 

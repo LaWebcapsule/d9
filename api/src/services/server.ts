@@ -69,6 +69,8 @@ export class ServerService {
 			} else {
 				info['rateLimitGlobal'] = false;
 			}
+
+			info['experimental'] = env['D9_EXPERIMENTAL'];
 		}
 
 		if (this.accountability?.admin === true) {

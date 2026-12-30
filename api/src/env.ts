@@ -213,6 +213,8 @@ const allowedEnvironmentVars = [
 	'FLOWS_ENV_ALLOW_LIST',
 	'FLOWS_SCRIPT_MAX_MEMORY',
 	'FLOWS_SCRIPT_EXEC_TIMEOUT',
+	// experimental features
+	'D9_EXPERIMENTAL',
 ].map((name) => new RegExp(`^${name}$`));
 
 const acceptedEnvTypes = ['string', 'number', 'regex', 'array', 'json'];
@@ -328,6 +330,8 @@ const defaults: Record<string, any> = {
 	FLOWS_ENV_ALLOW_LIST: false,
 	FLOWS_SCRIPT_MAX_MEMORY: 32,
 	FLOWS_SCRIPT_EXEC_TIMEOUT: 10000,
+
+	D9_EXPERIMENTAL: [],
 };
 
 // Allows us to force certain environment variable into a type, instead of relying
@@ -354,6 +358,8 @@ const typeMap: Record<string, string> = {
 	SERVE_GRAPHQL: 'boolean',
 
 	GRAPHQL_INTROSPECTION: 'boolean',
+
+	D9_EXPERIMENTAL: 'array',
 
 	MAX_BATCH_MUTATION: 'number',
 

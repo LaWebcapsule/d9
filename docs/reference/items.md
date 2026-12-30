@@ -442,9 +442,10 @@ condition are not checked. Without conditions, the last update wins.
 - Conditions are only supported by the REST API. GraphQL can't send `$__meta`.
 - Creating items ignores the conditions. Deleting items through `DELETE /items/:collection` doesn't support them yet,
   only the nested `delete` list does.
-- The Data Studio sends conditions on the item page of the Content module, including the items edited in its relational
-  interfaces. Other pages, like users, files, roles, settings and batch editing, save without conditions, so the last
-  save wins there.
+- The Data Studio only sends conditions when the experimental feature `app_conflict` is enabled with
+  [`D9_EXPERIMENTAL`](/self-hosted/config-options#experimental-features), on the item page of the Content module,
+  including the items edited in its relational interfaces. Other pages, like users, files, roles, settings and batch
+  editing, save without conditions, so the last save wins there.
 - On Oracle, changes to nested items can already be saved when the API responds with `409`, as nested transactions
   aren't rolled back there. Check the current item before saving again.
 

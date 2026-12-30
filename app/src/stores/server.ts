@@ -46,6 +46,8 @@ export type Info = {
 				points: number;
 				duration: number;
 		  };
+	/** Experimental features enabled with `D9_EXPERIMENTAL`, only for logged in users */
+	experimental?: string[];
 };
 
 export type Auth = {
@@ -60,6 +62,7 @@ export const useServerStore = defineStore('serverStore', () => {
 		node: undefined,
 		os: undefined,
 		rateLimit: undefined,
+		experimental: undefined,
 	});
 
 	const auth = reactive<Auth>({
@@ -93,6 +96,7 @@ export const useServerStore = defineStore('serverStore', () => {
 		info.directus = serverInfoResponse.data.data?.directus;
 		info.node = serverInfoResponse.data.data?.node;
 		info.os = serverInfoResponse.data.data?.os;
+		info.experimental = serverInfoResponse.data.data?.experimental;
 
 		auth.providers = authResponse.data.data;
 		auth.disableDefault = authResponse.data.disableDefault;
@@ -120,6 +124,7 @@ export const useServerStore = defineStore('serverStore', () => {
 		info.directus = undefined;
 		info.node = undefined;
 		info.os = undefined;
+		info.experimental = undefined;
 
 		auth.providers = [];
 		auth.disableDefault = false;

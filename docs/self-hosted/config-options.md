@@ -1084,3 +1084,17 @@ Allows you to configure hard technical limits, to prevent abuse and optimize for
 | ----------------------- | ----------------------------------------------------------------------------------------- | ------------- |
 | `RELATIONAL_BATCH_SIZE` | How many rows are read into memory at a time when constructing nested relational datasets | 25000         |
 | `EXPORT_BATCH_SIZE`     | How many rows are read into memory at a time when constructing exports                    | 5000          |
+
+## Experimental Features
+
+Features that are still being tested are disabled by default, and can change or be removed in any release.
+
+| Variable          | Description                                                                | Default Value |
+| ----------------- | -------------------------------------------------------------------------- | ------------- |
+| `D9_EXPERIMENTAL` | A comma-separated list (without spaces) of experimental features to enable | --            |
+
+Available features:
+
+- `app_conflict`: when saving an item in the Content module, the Data Studio detects the changes someone else saved in
+  the meantime and shows the conflicting versions to choose from, instead of overwriting them. The API supports
+  [conditions on updates](/reference/items#detecting-conflicting-changes) regardless of this option.

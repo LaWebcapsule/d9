@@ -7,6 +7,7 @@ const testEnv = {
 	CSV: 'one,two,three,four',
 	CSV_CAST_AS_STRING: 'string:one,two,three,four',
 	MULTIPLE: 'array:string:https://example.com,regex:\\.example2\\.com$',
+	D9_EXPERIMENTAL: 'app_conflict',
 };
 
 describe('env processed values', async () => {
@@ -35,5 +36,9 @@ describe('env processed values', async () => {
 
 	test('Multiple type cast', () => {
 		expect(env['MULTIPLE']).toStrictEqual(['https://example.com', /\.example2\.com$/]);
+	});
+
+	test('A single experimental feature should be an array', () => {
+		expect(env['D9_EXPERIMENTAL']).toStrictEqual(['app_conflict']);
 	});
 });

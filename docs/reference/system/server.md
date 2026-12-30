@@ -181,6 +181,10 @@ If rate-limiter is enabled, amount of allowed points per duration
 `rateLimit.duration` **number**\
 If rate-limiter is enabled, duration in seconds in which points are counted
 
+`experimental` **array**\
+The experimental features enabled with [`D9_EXPERIMENTAL`](/self-hosted/config-options#experimental-features). Only returned
+by the REST API.
+
 Admin users also get the following information:
 
 `directus.version` **string**\

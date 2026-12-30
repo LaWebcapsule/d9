@@ -41,6 +41,7 @@ const mockServerInfo: Info = {
 		uptime: 10000,
 		totalmem: 12345678,
 	},
+	experimental: ['app_conflict'],
 };
 
 const mockAuthProviders: Auth['providers'] = [
@@ -343,6 +344,7 @@ describe('dehyrate action', () => {
 		expect(serverStore.info.directus).toEqual(undefined);
 		expect(serverStore.info.node).toEqual(undefined);
 		expect(serverStore.info.os).toEqual(undefined);
+		expect(serverStore.info.experimental).toEqual(undefined);
 		expect(serverStore.auth.providers).toEqual([]);
 		expect(serverStore.auth.disableDefault).toEqual(false);
 	});
