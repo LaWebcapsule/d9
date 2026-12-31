@@ -1,5 +1,13 @@
 # @wbce-d9/utils
 
+## 10.0.8
+
+### Patch Changes
+
+- [#577](https://github.com/LaWebcapsule/d9/pull/577)
+  [`f853788`](https://github.com/LaWebcapsule/d9/commit/f853788aa3e5b4848c015213c172f5a5bc362b99) - security: "Ends
+  with" validation rules no longer block the API when they are checked against a long value (GHSA-vxm6-54v8-hq4c).
+
 ## 10.0.7
 
 ### Patch Changes
