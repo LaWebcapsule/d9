@@ -71,8 +71,8 @@ function linkifyTextNode(node: JSONContent): JSONContent[] {
 			match.type === 'email'
 				? `mailto:${match.value}`
 				: match.value.startsWith('www.')
-				? `http://${match.value}`
-				: match.value;
+					? `http://${match.value}`
+					: match.value;
 
 		pushText(match.value, [...(node.marks ?? []), { type: 'link', attrs: { href } }]);
 		position = match.end;

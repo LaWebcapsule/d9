@@ -143,10 +143,13 @@ export class ActivityService extends ItemsService {
 					filter: { id: { _in: mentionedIds } },
 				});
 
-				const userPreviews = templateData.reduce((acc, user) => {
-					acc[user['id']] = `<em>${userName(user)}</em>`;
-					return acc;
-				}, {} as Record<string, string>);
+				const userPreviews = templateData.reduce(
+					(acc, user) => {
+						acc[user['id']] = `<em>${userName(user)}</em>`;
+						return acc;
+					},
+					{} as Record<string, string>
+				);
 
 				let quote = comment;
 
