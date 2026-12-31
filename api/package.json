@@ -157,7 +157,7 @@
 		"qs": "6.16.1",
 		"rate-limiter-flexible": "2.4.1",
 		"samlify": "2.13.1",
-		"sanitize-html": "2.18.1",
+		"sanitize-html": "2.18.2",
 		"sharp": "0.35.5",
 		"snappy": "7.2.2",
 		"stream-json": "3.7.0",
