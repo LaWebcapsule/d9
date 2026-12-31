@@ -1587,8 +1587,8 @@ importers:
   packages/update-check:
     dependencies:
       semver:
-        specifier: 7.5.2
-        version: 7.5.2
+        specifier: 7.8.6
+        version: 7.8.6
       undici:
         specifier: 'catalog:'
         version: 7.30.1
@@ -11099,7 +11099,7 @@ snapshots:
       '@babel/helper-validator-option': 7.29.7
       browserslist: 4.29.2
       lru-cache: 5.1.1
-      semver: 7.5.2
+      semver: 7.8.6
 
   '@babel/helper-create-class-features-plugin@7.29.7(@babel/core@7.29.7)':
     dependencies:
@@ -11110,7 +11110,7 @@ snapshots:
       '@babel/helper-replace-supers': 7.29.7(@babel/core@7.29.7)
       '@babel/helper-skip-transparent-expression-wrappers': 7.29.7
       '@babel/traverse': 7.29.7
-      semver: 7.5.2
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -11119,14 +11119,14 @@ snapshots:
       '@babel/core': 7.29.7
       '@babel/helper-annotate-as-pure': 7.27.3
       regexpu-core: 6.4.0
-      semver: 7.5.2
+      semver: 7.8.6
 
   '@babel/helper-create-regexp-features-plugin@7.29.7(@babel/core@7.29.7)':
     dependencies:
       '@babel/core': 7.29.7
       '@babel/helper-annotate-as-pure': 7.29.7
       regexpu-core: 6.4.0
-      semver: 7.5.2
+      semver: 7.8.6
 
   '@babel/helper-define-polyfill-provider@0.6.6(@babel/core@7.29.7)':
     dependencies:
@@ -11797,7 +11797,7 @@ snapshots:
       import-meta-resolve: 4.2.0
       launch-editor: 2.14.2
       package-manager-detector: 1.8.0
-      semver: 7.8.5
+      semver: 7.8.6
       tinyexec: 1.3.1
 
   '@changesets/config@4.0.1':
@@ -14351,7 +14351,7 @@ snapshots:
       progress: 2.0.3
       reinterval: 1.1.0
       retimer: 3.0.0
-      semver: 7.7.4
+      semver: 7.8.6
       subarg: 1.0.0
       timestring: 6.0.0
 
@@ -14381,7 +14381,7 @@ snapshots:
       '@babel/compat-data': 7.29.7
       '@babel/core': 7.29.7
       '@babel/helper-define-polyfill-provider': 0.6.6(@babel/core@7.29.7)
-      semver: 7.5.2
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -16964,7 +16964,7 @@ snapshots:
 
   make-dir@3.1.0:
     dependencies:
-      semver: 7.5.2
+      semver: 7.8.6
 
   make-dir@4.0.0:
     dependencies:
@@ -17555,7 +17555,7 @@ snapshots:
       ignore-by-default: 1.0.1
       minimatch: 3.1.4
       pstree.remy: 1.1.8
-      semver: 7.5.2
+      semver: 7.8.6
       simple-update-notifier: 1.1.0
       supports-color: 5.5.0
       touch: 3.1.1
@@ -17574,14 +17574,14 @@ snapshots:
     dependencies:
       hosted-git-info: 2.8.9
       resolve: 1.22.11
-      semver: 7.5.2
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-package-data@3.0.3:
     dependencies:
       hosted-git-info: 4.1.0
       is-core-module: 2.16.1
-      semver: 7.5.2
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-path@3.0.0: {}
@@ -19178,7 +19178,7 @@ snapshots:
 
   simple-update-notifier@1.1.0:
     dependencies:
-      semver: 7.5.2
+      semver: 7.8.6
 
   sisteransi@1.0.5: {}
 
@@ -19496,7 +19496,7 @@ snapshots:
       mime: 2.6.0
       qs: 6.16.1
       readable-stream: 3.6.2
-      semver: 7.5.2
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -19511,7 +19511,7 @@ snapshots:
       methods: 1.1.2
       mime: 2.6.0
       qs: 6.16.1
-      semver: 7.5.2
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
