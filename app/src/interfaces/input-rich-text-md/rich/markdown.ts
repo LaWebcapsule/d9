@@ -31,7 +31,7 @@ function render(markdown: string): string {
 function childTokens(token: marked.Token): marked.Token[] {
 	if (token.type === 'list') return token.items;
 	if (token.type === 'table') return [...token.header, ...token.rows.flat()].flatMap((cell) => cell.tokens);
-	return 'tokens' in token ? token.tokens ?? [] : [];
+	return 'tokens' in token ? (token.tokens ?? []) : [];
 }
 
 function hasUnsupportedToken(tokens: marked.Token[]): boolean {
