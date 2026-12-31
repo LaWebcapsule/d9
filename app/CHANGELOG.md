@@ -1,5 +1,12 @@
 # @wbce-d9/app
 
+## 11.5.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @wbce-d9/composables@10.0.8
+
 ## 11.5.2
 
 ### Patch Changes

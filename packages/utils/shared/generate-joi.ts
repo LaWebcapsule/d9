@@ -211,7 +211,7 @@ export function generateJoi(filter: FieldFilter | null, options?: JoiOptions): A
 			if (compareValue === null || compareValue === undefined || typeof compareValue !== 'string') {
 				schema[key] = Joi.any().equal(true);
 			} else {
-				schema[key] = getStringSchema().pattern(new RegExp(`.*${escapeRegExp(compareValue)}$`), {
+				schema[key] = getStringSchema().pattern(new RegExp(`${escapeRegExp(compareValue)}$`), {
 					name: 'ends_with',
 				});
 			}
@@ -221,7 +221,7 @@ export function generateJoi(filter: FieldFilter | null, options?: JoiOptions): A
 			if (compareValue === null || compareValue === undefined || typeof compareValue !== 'string') {
 				schema[key] = Joi.any().equal(true);
 			} else {
-				schema[key] = getStringSchema().pattern(new RegExp(`.*${escapeRegExp(compareValue)}$`), {
+				schema[key] = getStringSchema().pattern(new RegExp(`${escapeRegExp(compareValue)}$`), {
 					name: 'ends_with',
 					invert: true,
 				});
@@ -232,7 +232,7 @@ export function generateJoi(filter: FieldFilter | null, options?: JoiOptions): A
 			if (compareValue === null || compareValue === undefined || typeof compareValue !== 'string') {
 				schema[key] = Joi.any().equal(true);
 			} else {
-				schema[key] = getStringSchema().pattern(new RegExp(`.*${escapeRegExp(compareValue)}$`, 'i'), {
+				schema[key] = getStringSchema().pattern(new RegExp(`${escapeRegExp(compareValue)}$`, 'i'), {
 					name: 'iends_with',
 				});
 			}
@@ -242,7 +242,7 @@ export function generateJoi(filter: FieldFilter | null, options?: JoiOptions): A
 			if (compareValue === null || compareValue === undefined || typeof compareValue !== 'string') {
 				schema[key] = Joi.any().equal(true);
 			} else {
-				schema[key] = getStringSchema().pattern(new RegExp(`.*${escapeRegExp(compareValue)}$`, 'i'), {
+				schema[key] = getStringSchema().pattern(new RegExp(`${escapeRegExp(compareValue)}$`, 'i'), {
 					name: 'iends_with',
 					invert: true,
 				});

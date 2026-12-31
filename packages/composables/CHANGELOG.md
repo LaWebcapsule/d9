@@ -1,5 +1,13 @@
 # @wbce-d9/composables
 
+## 10.0.8
+
+### Patch Changes
+
+- Updated dependencies
+  [[`f853788`](https://github.com/LaWebcapsule/d9/commit/f853788aa3e5b4848c015213c172f5a5bc362b99)]:
+  - @wbce-d9/utils@10.0.8
+
 ## 10.0.7
 
 ### Patch Changes

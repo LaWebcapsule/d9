@@ -427,7 +427,7 @@ describe(`generateJoi`, () => {
 		const mockFieldFilter = { field: { _ends_with: 'field' } } as FieldFilter;
 
 		const mockSchema = Joi.object({
-			field: Joi.string().pattern(new RegExp(`.*field$`), {
+			field: Joi.string().pattern(new RegExp(`field$`), {
 				name: 'ends_with',
 			}),
 		})
@@ -453,7 +453,7 @@ describe(`generateJoi`, () => {
 		const mockFieldFilter = { field: { _nends_with: 'field' } } as FieldFilter;
 
 		const mockSchema = Joi.object({
-			field: Joi.string().pattern(new RegExp(`.*field$`), {
+			field: Joi.string().pattern(new RegExp(`field$`), {
 				name: 'ends_with',
 				invert: true,
 			}),
@@ -480,7 +480,7 @@ describe(`generateJoi`, () => {
 		const mockFieldFilter = { field: { _iends_with: 'field' } } as FieldFilter;
 
 		const mockSchema = Joi.object({
-			field: Joi.string().pattern(new RegExp(`.*field$`, 'i'), {
+			field: Joi.string().pattern(new RegExp(`field$`, 'i'), {
 				name: 'iends_with',
 			}),
 		})
@@ -506,7 +506,7 @@ describe(`generateJoi`, () => {
 		const mockFieldFilter = { field: { _niends_with: 'field' } } as FieldFilter;
 
 		const mockSchema = Joi.object({
-			field: Joi.string().pattern(new RegExp(`.*field$`, 'i'), {
+			field: Joi.string().pattern(new RegExp(`field$`, 'i'), {
 				name: 'iends_with',
 				invert: true,
 			}),
@@ -564,6 +564,12 @@ describe(`generateJoi`, () => {
 		['_istarts_with', '(a', '(Abc', true],
 		['_nistarts_with', 'aBc', 'ABCdef', false],
 		['_nistarts_with', 'aBc', 'xabc', true],
+		['_ends_with', 'abc', 'xyzabc', true],
+		['_ends_with', 'abc', 'xyz\nabc', true],
+		['_ends_with', 'abc', 'abc\n', false],
+		['_ends_with', 'abc', 'xyzABC', false],
+		['_nends_with', 'abc', 'xyzabc', false],
+		['_nends_with', 'abc', 'abcx', true],
 		['_iends_with', 'aBc', 'xyzABC', true],
 		['_iends_with', 'aBc', 'abcx', false],
 		['_iends_with', 'c)', 'abC)', true],
@@ -572,6 +578,21 @@ describe(`generateJoi`, () => {
 	])(`%s %j against %j is valid: %s`, (operator, compareValue, value, valid) => {
 		const { error } = generateJoi({ field: { [operator]: compareValue } } as FieldFilter).validate({ field: value });
 		expect(error === undefined).toBe(valid);
+	});
+
+	it.each([
+		['_ends_with', false],
+		['_nends_with', true],
+		['_iends_with', false],
+		['_niends_with', true],
+	])(`%s handles a long value that does not match in linear time`, (operator, valid) => {
+		const schema = generateJoi({ field: { [operator]: 'zz' } } as FieldFilter);
+		const start = performance.now();
+		const { error } = schema.validate({ field: 'a'.repeat(200_000) });
+
+		expect(error === undefined).toBe(valid);
+		// The former `.*zz$` pattern took about a minute
+		expect(performance.now() - start).toBeLessThan(2000);
 	});
 
 	it(`returns the correct schema for an _in match`, () => {
