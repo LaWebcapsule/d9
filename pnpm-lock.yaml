@@ -166,8 +166,8 @@ catalogs:
       specifier: 14.0.0
       version: 14.0.0
     vite:
-      specifier: 7.3.7
-      version: 7.3.7
+      specifier: 7.3.8
+      version: 7.3.8
     vitest:
       specifier: 4.1.12
       version: 4.1.12
@@ -730,7 +730,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3))
     optionalDependencies:
       '@keyv/redis':
         specifier: 2.5.7
@@ -849,7 +849,7 @@ importers:
         version: 8.6.19(storybook@8.6.19(prettier@3.9.10))(vue@3.5.44(typescript@6.0.3))
       '@storybook/vue3-vite':
         specifier: 8.6.19
-        version: 8.6.19(storybook@8.6.19(prettier@3.9.10))(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))(vue@3.5.44(typescript@6.0.3))
+        version: 8.6.19(storybook@8.6.19(prettier@3.9.10))(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))(vue@3.5.44(typescript@6.0.3))
       '@tinymce/tinymce-vue':
         specifier: 6.3.0
         version: 6.3.0(tinymce@8.10.1)(vue@3.5.44(typescript@6.0.3))
@@ -936,7 +936,7 @@ importers:
         version: 0.5.4
       '@vitejs/plugin-vue':
         specifier: 5.2.3
-        version: 5.2.3(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))(vue@3.5.44(typescript@6.0.3))
+        version: 5.2.3(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))(vue@3.5.44(typescript@6.0.3))
       '@vue/compiler-dom':
         specifier: 'catalog:'
         version: 3.5.44
@@ -1092,10 +1092,10 @@ importers:
         version: 6.0.3
       vite:
         specifier: 'catalog:'
-        version: 7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
+        version: 7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
       vue:
         specifier: 'catalog:'
         version: 3.5.44(typescript@6.0.3)
@@ -1181,7 +1181,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/constants:
     dependencies:
@@ -1230,7 +1230,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/extensions-sdk:
     dependencies:
@@ -1321,7 +1321,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/schema:
     dependencies:
@@ -1340,7 +1340,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/specs:
     dependencies:
@@ -1377,7 +1377,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/storage-driver-azure:
     dependencies:
@@ -1408,7 +1408,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/storage-driver-cloudinary:
     dependencies:
@@ -1442,7 +1442,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/storage-driver-gcs:
     dependencies:
@@ -1473,7 +1473,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/storage-driver-local:
     dependencies:
@@ -1501,7 +1501,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/storage-driver-s3:
     dependencies:
@@ -1538,7 +1538,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/tsconfig: {}
 
@@ -1613,7 +1613,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   packages/utils:
     dependencies:
@@ -1677,7 +1677,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
   tests/blackbox:
     devDependencies:
@@ -1746,7 +1746,7 @@ importers:
         version: 14.0.0
       vitest:
         specifier: 'catalog:'
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
 
 packages:
 
@@ -10141,6 +10141,46 @@ packages:
       yaml:
         optional: true
 
+  vite@7.3.8:
+    resolution: {integrity: sha512-3tTi78MAKhVk9h+YZVXMQ8POmneJuE97QUPAWtJghHzhH7BAyiqQOC2KZh1DWOsu/USB2cRXhznPByaabvYXfw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    hasBin: true
+    peerDependencies:
+      '@types/node': ^20.19.0 || >=22.12.0
+      jiti: '>=1.21.0'
+      less: ^4.0.0
+      lightningcss: ^1.21.0
+      sass: ^1.70.0
+      sass-embedded: ^1.70.0
+      stylus: '>=0.54.8'
+      sugarss: ^5.0.0
+      terser: ^5.16.0
+      tsx: ^4.8.1
+      yaml: 2.8.3
+    peerDependenciesMeta:
+      '@types/node':
+        optional: true
+      jiti:
+        optional: true
+      less:
+        optional: true
+      lightningcss:
+        optional: true
+      sass:
+        optional: true
+      sass-embedded:
+        optional: true
+      stylus:
+        optional: true
+      sugarss:
+        optional: true
+      terser:
+        optional: true
+      tsx:
+        optional: true
+      yaml:
+        optional: true
+
   vitepress@1.6.4:
     resolution: {integrity: sha512-+2ym1/+0VVrbhNyRoFFesVvBvHAVMZMK0rw60E3X/5349M1GuVdKeazuksqopEdvkKwKGs21Q729jX81/bkBJg==}
     hasBin: true
@@ -13078,13 +13118,13 @@ snapshots:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@storybook/builder-vite@8.6.19(storybook@8.6.19(prettier@3.9.10))(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))':
+  '@storybook/builder-vite@8.6.19(storybook@8.6.19(prettier@3.9.10))(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))':
     dependencies:
       '@storybook/csf-plugin': 8.6.19(storybook@8.6.19(prettier@3.9.10))
       browser-assert: 1.2.1
       storybook: 8.6.19(prettier@3.9.10)
       ts-dedent: 2.2.0
-      vite: 7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
+      vite: 7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
 
   '@storybook/components@8.6.19(storybook@8.6.19(prettier@3.9.10))':
     dependencies:
@@ -13141,15 +13181,15 @@ snapshots:
     dependencies:
       storybook: 8.6.19(prettier@3.9.10)
 
-  '@storybook/vue3-vite@8.6.19(storybook@8.6.19(prettier@3.9.10))(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))(vue@3.5.44(typescript@6.0.3))':
+  '@storybook/vue3-vite@8.6.19(storybook@8.6.19(prettier@3.9.10))(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))(vue@3.5.44(typescript@6.0.3))':
     dependencies:
-      '@storybook/builder-vite': 8.6.19(storybook@8.6.19(prettier@3.9.10))(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+      '@storybook/builder-vite': 8.6.19(storybook@8.6.19(prettier@3.9.10))(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
       '@storybook/vue3': 8.6.19(storybook@8.6.19(prettier@3.9.10))(vue@3.5.44(typescript@6.0.3))
       find-package-json: 1.2.0
       magic-string: 0.30.21
       storybook: 8.6.19(prettier@3.9.10)
       typescript: 5.9.3
-      vite: 7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
+      vite: 7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
       vue-component-meta: 2.2.12(typescript@5.9.3)
       vue-docgen-api: 4.79.2(vue@3.5.44(typescript@6.0.3))
     transitivePeerDependencies:
@@ -13825,6 +13865,11 @@ snapshots:
       vite: 7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
       vue: 3.5.44(typescript@6.0.3)
 
+  '@vitejs/plugin-vue@5.2.3(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))(vue@3.5.44(typescript@6.0.3))':
+    dependencies:
+      vite: 7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
+      vue: 3.5.44(typescript@6.0.3)
+
   '@vitest/coverage-v8@4.1.12(vitest@4.1.12)':
     dependencies:
       '@bcoe/v8-coverage': 1.0.2
@@ -13837,7 +13882,7 @@ snapshots:
       obug: 2.1.1
       std-env: 4.0.0
       tinyrainbow: 3.1.0
-      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3))
+      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3))
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -13848,29 +13893,29 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.0
 
-  '@vitest/mocker@4.1.12(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3))':
+  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)
+      vite: 7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)
 
-  '@vitest/mocker@4.1.12(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))':
+  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)
+      vite: 7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)
 
-  '@vitest/mocker@4.1.12(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))':
+  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
+      vite: 7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -20062,7 +20107,22 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3):
+  vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3):
+    dependencies:
+      esbuild: 0.28.1
+      fdir: 6.5.0(picomatch@4.0.4)
+      picomatch: 4.0.4
+      postcss: 8.5.31
+      rollup: 4.60.0
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 25.2.3
+      fsevents: 2.3.3
+      sass: 1.83.0
+      terser: 5.51.4
+      yaml: 2.8.3
+
+  vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3):
     dependencies:
       esbuild: 0.28.1
       fdir: 6.5.0(picomatch@4.0.4)
@@ -20078,7 +20138,7 @@ snapshots:
       tsx: 3.12.6
       yaml: 2.8.3
 
-  vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3):
+  vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3):
     dependencies:
       esbuild: 0.28.1
       fdir: 6.5.0(picomatch@4.0.4)
@@ -20145,10 +20205,10 @@ snapshots:
       - universal-cookie
       - yaml
 
-  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)):
+  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3))
+      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -20165,7 +20225,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.0
-      vite: 7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)
+      vite: 7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.0
@@ -20175,10 +20235,10 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)):
+  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.15.29)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -20195,7 +20255,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.0
-      vite: 7.3.7(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)
+      vite: 7.3.8(@types/node@22.15.29)(sass@1.83.0)(terser@5.51.4)(tsx@3.12.6)(yaml@2.8.3)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.0
@@ -20205,10 +20265,10 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)):
+  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@25.2.3)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
+      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -20225,7 +20285,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.0
-      vite: 7.3.7(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
+      vite: 7.3.8(@types/node@25.2.3)(sass@1.83.0)(terser@5.51.4)(yaml@2.8.3)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.0
