@@ -1,5 +1,18 @@
 # @wbce-d9/api
 
+## 12.11.1
+
+### Patch Changes
+
+- [#578](https://github.com/LaWebcapsule/d9/pull/578)
+  [`f50a916`](https://github.com/LaWebcapsule/d9/commit/f50a9168a2e394f982feb878024cdbeadac92f8d) - On Oracle, the
+  `year()` function now returns the calendar year. It returned the ISO week-numbering year, which can differ from the
+  calendar year between December 29 and January 3 (2026 instead of 2025 for `2025-12-29`).
+- Updated dependencies [[`19c05b9`](https://github.com/LaWebcapsule/d9/commit/19c05b9dc6558f2ea4b71caa38d5b18445148106),
+  [`19c05b9`](https://github.com/LaWebcapsule/d9/commit/19c05b9dc6558f2ea4b71caa38d5b18445148106)]:
+  - @wbce-d9/extensions-sdk@10.2.3
+  - @wbce-d9/app@11.5.4
+
 ## 12.11.0
 
 ### Minor Changes
@@ -25,7 +38,6 @@
   `sqlite3` value, and existing database files open and migrate with the new driver.
 
   ## Breaking changes
-
   - Double-quoted text is always an identifier, no longer a string when it names no column: a view or trigger that
     relies on this (`SELECT "active" AS status` with no `active` column) fails with `no such column` when used, as does
     such raw SQL in extensions and flows. Before upgrading, list them with

@@ -1,5 +1,14 @@
 # @wbce-d9/app
 
+## 11.5.4
+
+### Patch Changes
+
+- [#508](https://github.com/LaWebcapsule/d9/pull/508)
+  [`19c05b9`](https://github.com/LaWebcapsule/d9/commit/19c05b9dc6558f2ea4b71caa38d5b18445148106) - Upgraded
+  `@turf/meta` to 7.4.0 and `mitt` to 3.0.1, whose package exports ship their type declarations, needed for the
+  TypeScript 6 upgrade
+
 ## 11.5.3
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @wbce-d9/extensions-sdk
 
+## 10.2.3
+
+### Patch Changes
+
+- [#508](https://github.com/LaWebcapsule/d9/pull/508)
+  [`19c05b9`](https://github.com/LaWebcapsule/d9/commit/19c05b9dc6558f2ea4b71caa38d5b18445148106) - TypeScript
+  extensions are now scaffolded with `moduleResolution: "bundler"`, as `"node"` is no longer supported by TypeScript 7,
+  which new extensions install
+
 ## 10.2.2
 
 ### Patch Changes
