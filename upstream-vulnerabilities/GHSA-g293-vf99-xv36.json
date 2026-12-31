@@ -1,0 +1,7 @@
+{
+	"id": "GHSA-g293-vf99-xv36",
+	"ghsa": "GHSA-g293-vf99-xv36",
+	"summary": "Unthrottled system GraphQL resolvers allow anonymous DoS via alias amplification",
+	"reason": "already mitigated by #476: the rate limiter charges one point per GraphQL root field, so alias amplification does not multiply the cost beyond equivalent REST calls",
+	"date": "2026-12-29"
+}

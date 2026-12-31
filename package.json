@@ -173,7 +173,8 @@
 				"GHSA-rv78-qqrq-73m5",
 				"GHSA-vw58-ph65-6rxp",
 				"GHSA-wxwm-3fxv-mrvx",
-				"GHSA-x3vm-88hf-gpxp"
+				"GHSA-x3vm-88hf-gpxp",
+				"GHSA-g293-vf99-xv36"
 			],
 			"ignoreCves": [
 				"CVE-2024-27296",
